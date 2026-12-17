@@ -8,20 +8,34 @@ body:has(#epic-quota) {
   background-color: #f5f7f9;
 }
 #main_container:has(#epic-quota) {
-  max-width: 1400px;
+  max-width: 1540px;
   padding-inline: clamp(16px, 2.5vw, 36px);
   color: var(--epic-ink);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
 }
-#main_container:has(#epic-quota) .announcement {
-  padding: .75rem 1rem;
-  margin-bottom: .65rem;
-  border-radius: 10px;
-  font-size: .9rem;
+/* Persistent notices and one-off confirmations share the same visual weight.
+   Preserve the original severity, close button and required acknowledgement. */
+#main_container:has(#epic-quota) > :is(.announcement, .alert[data-notice]) {
+  --stripe: #167d84;
+  padding: .6rem 1rem;
+  margin-bottom: .45rem;
+  border: 1px solid var(--epic-line);
+  border-inline-start: 4px solid var(--stripe);
+  background: white;
+  color: #405369;
+  border-radius: 8px;
+  font-size: .88rem;
   overflow-wrap: anywhere;
 }
+#main_container:has(#epic-quota) > .alert.alert-danger { --stripe: #b33641 }
+#main_container:has(#epic-quota) > .alert.alert-warning { --stripe: #99600a }
+#main_container:has(#epic-quota) > .alert.alert-success { --stripe: #087762 }
+#main_container:has(#epic-quota) > .alert[data-notice] { padding-right: 3rem; color: var(--stripe) }
+#main_container:has(#epic-quota) > .alert[data-notice] .btn-close { padding: .8rem 1rem }
+#main_container:has(#epic-quota) > .row:has(#epic-quota) { margin-top: 1rem }
 #main_container:has(#epic-quota) .announcement-body > :is(h1,h2,h3,h4) {
-  font-size: .95rem;
+  color: var(--stripe);
+  font-size: .9rem;
   font-weight: 650;
   margin: 0 .65rem 0 0;
 }
@@ -30,11 +44,29 @@ body:has(#epic-quota) {
 #main_container:has(#epic-quota) .announcement-body > :last-child { margin-bottom: 0 }
 #main_container:has(#epic-quota) .announcement-button { white-space: normal; max-width: 100% }
 #main_container:has(#epic-quota) .announcement .d-grid { max-width: min(100%, 22rem) }
+/* Group consecutive read-only notices. Required actions keep their own card. */
+#main_container:has(#epic-quota) > .announcement:has(+ .announcement):not(:has(form, + .announcement form)) {
+  margin-bottom: 0;
+  border-bottom: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+#main_container:has(#epic-quota) > .announcement:not(:has(form)) + .announcement:not(:has(form)) {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+@media (min-width: 960px) {
+  #main_container:has(#epic-quota) .announcement:not(:has(form)) .announcement-body:has(> :is(h1,h2,h3,h4):first-child + p:last-child) {
+    display: grid;
+    grid-template-columns: 9rem 1fr;
+    align-items: baseline;
+  }
+}
 
 /* Keep OOD's launchers, keyboard actions, loading indicators and All Apps link. */
 #main_container:has(#epic-quota) h2:has(+ .row .app-launcher-container),
 #main_container:has(#epic-quota) .active-sessions-header h3,
-#epic-quota h2 {
+.epic-heading h2 {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
@@ -97,7 +129,7 @@ body:has(#epic-quota) {
   text-align: left !important;
 }
 #main_container:has(#epic-quota) .app-launcher :is(img,i,svg) {
-  grid-row: 1 / 3;
+  grid-row: 1;
   width: 34px;
   height: 34px;
   max-width: 100%;
@@ -109,6 +141,7 @@ body:has(#epic-quota) {
   line-height: 34px;
 }
 #main_container:has(#epic-quota) .app-launcher .app-title {
+  margin: 0;
   font-size: .92rem;
   font-weight: 600;
   line-height: 1.35;
@@ -123,25 +156,99 @@ body:has(#epic-quota) {
   clip-path: inset(50%);
 }
 #main_container:has(#epic-quota) .app-launcher .app-description { font-size: .8rem }
-#main_container:has(#epic-quota) #system-status {
-  overflow-x: auto;
-  margin: 0;
+/* Only the active sessions on the landing page. Keep every native control. */
+#main_container:has(#epic-quota) .session-panel {
   border-radius: 12px;
-  background: white;
+  border-color: var(--epic-line);
   font-size: .9rem;
+  overflow-wrap: anywhere;
 }
-#main_container:has(#epic-quota) .active-sessions-content .card { border-radius: 12px; border-color: var(--epic-line) }
+#main_container:has(#epic-quota) .session-panel .card-header {
+  margin: 0;
+  padding: .85rem 1rem;
+  border-radius: 11px 11px 0 0;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+#main_container:has(#epic-quota) .session-panel .alert-success {
+  background: #edf8f5;
+  border-color: #d5ebe5;
+  color: var(--epic-accent);
+}
+#main_container:has(#epic-quota) .session-panel .alert-success .badge.bg-success {
+  background-color: #d1eee6 !important;
+  color: #095c54;
+}
+#main_container:has(#epic-quota) .session-panel .card-body > div > p { margin-bottom: .5rem }
+#main_container:has(#epic-quota) .session-panel .session-id-link { color: var(--epic-accent) }
+#main_container:has(#epic-quota) .session-panel .btn-primary {
+  --bs-btn-bg: var(--epic-accent);
+  --bs-btn-border-color: var(--epic-accent);
+  --bs-btn-hover-bg: #07574f;
+  --bs-btn-hover-border-color: #07574f;
+}
+#main_container:has(#epic-quota) .session-panel .btn-danger {
+  --bs-btn-bg: white;
+  --bs-btn-color: #b33641;
+  --bs-btn-border-color: #e9b9bc;
+  --bs-btn-hover-color: white;
+}
+
+/* When OOD omits the sessions widget, reclaim its column for the live metrics. */
+#main_container > .row:not(:has(.active-sessions-header)) > .col-md-4:has(> #epic-resources) { width: 100% }
+#epic-resources { margin-bottom: 1.4rem; container-type: inline-size }
+#epic-resources #system-status { margin: 0; gap: 12px; font-size: .88rem }
+#epic-resources #system-status > .col {
+  min-width: 0;
+  padding: 14px 17px;
+  background: white;
+  border: 1px solid var(--epic-line);
+  border-radius: 12px;
+  font-variant-numeric: tabular-nums;
+}
+/* Bootstrap's utility classes on the native status panel use !important. */
+#epic-resources #system-status > .col > .border {
+  border: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  display: grid;
+  gap: 14px;
+}
+#epic-resources [id^="cluster-title-"] { font-size: 1rem }
+#epic-resources #system-status > .col:only-child [id^="cluster-title-"] { display: none }
+#epic-resources #system-status .container {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 7px;
+  padding: 0 !important;
+  text-align: left;
+}
+#epic-resources [id^="component-value-"] { font-size: .8rem }
+#epic-resources .progress { grid-area: 2 / 1 / 3 / -1; height: 7px; background: #eaf0f3; box-shadow: none }
+#epic-resources .progress-bar { background-color: var(--epic-accent) }
+#epic-resources .table { color: var(--epic-ink); table-layout: fixed }
+#epic-resources .table th { font-size: .8rem; font-weight: 500; color: var(--epic-muted); border-color: var(--epic-line) }
+#epic-resources .table td { padding-bottom: 0; font-size: 1.05rem; font-weight: 650 }
+@container (min-width: 1000px) {
+  #epic-resources #system-status > .col:only-child > .border {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: center;
+    gap: 2rem;
+  }
+  #epic-resources .table th, #epic-resources .table td { padding: .1rem; border: 0 }
+}
 
 /* Storage reports are read by the existing per-user widget. */
 #epic-quota { margin-bottom: 1.4rem; font-variant-numeric: tabular-nums }
-#epic-quota .epic-quota-heading, #epic-quota .epic-volume-title, #epic-quota .epic-volume-data {
+.epic-heading, #epic-quota .epic-volume-title, #epic-quota .epic-volume-data {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: .25rem .65rem;
   flex-wrap: wrap;
 }
-#epic-quota .epic-quota-heading span, #epic-quota small {
+.epic-heading span, #epic-quota small {
   color: var(--epic-muted);
   font-size: .78rem;
 }
@@ -154,7 +261,7 @@ body:has(#epic-quota) {
   border-radius: 12px;
   box-shadow: 0 2px 4px #1a354708;
 }
-#epic-quota .epic-empty, #epic-quota .epic-volume { padding: 14px 17px; font-size: .88rem; overflow-wrap: anywhere }
+#epic-quota .epic-empty, #epic-quota .epic-volume { padding: 10px 16px; font-size: .88rem; overflow-wrap: anywhere }
 #epic-quota .epic-volume + .epic-volume { border-top: 1px solid var(--epic-line) }
 #epic-quota .epic-volume { --tone: #087762; --wash: #e6f6f0 }
 #epic-quota .epic-danger { --tone: #b33641; --wash: #fce9eb }
@@ -166,7 +273,7 @@ body:has(#epic-quota) {
 #epic-quota progress::-webkit-progress-bar { background: #eaf0f3 }
 #epic-quota progress::-webkit-progress-value { background: var(--tone); border-radius: 6px }
 #epic-quota progress::-moz-progress-bar { background: var(--tone); border-radius: 6px }
-#epic-quota .epic-volume-data { font-size: .83rem; color: var(--epic-muted); margin-top: 5px }
+#epic-quota .epic-volume-data { font-size: .81rem; color: var(--epic-muted); margin-top: 5px; column-gap: .4rem }
 #epic-quota .epic-volume-data b { color: var(--epic-ink) }
 #epic-quota small { display: inline-block; margin-right: .5rem }
 
@@ -175,8 +282,7 @@ body:has(#epic-quota) {
   #main_container:has(#epic-quota) .row:has(> .app-launcher-container) { grid-template-columns: repeat(3, minmax(0, 1fr)) }
 }
 @media (max-width: 959px) {
-  #main_container .row:has(> * > #epic-quota) > * { width: 100% }
-  #epic-quota { margin-top: 1rem }
+  #main_container > .row:has(> * > :is(#epic-quota, #epic-resources)) > * { width: 100% }
 }
 @media (max-width: 640px) {
   #main_container:has(#epic-quota) .row:has(> .app-launcher-container) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }

@@ -37,7 +37,7 @@
 %>
 
 <section id="epic-quota" aria-labelledby="epic-quota-title">
-  <div class="epic-quota-heading">
+  <div class="epic-heading">
     <h2 id="epic-quota-title">磁盘配额</h2>
     <span>每 5 分钟更新</span>
   </div>
@@ -57,7 +57,10 @@
           grace = quota["epic_block_grace_expires"].to_i
           stamp = quota["report_timestamp"]
           label, color = status_labels.fetch(quota["epic_status"], ["状态未知", "secondary"])
-          label, color = ["数据已过期", "secondary"] if quota["report_stale"]
+          if quota["report_stale"]
+            updated = stamp.positive? ? Time.at(stamp).getlocal.strftime("%Y-%m-%d %H:%M") : "时间未知"
+            label, color = ["已过期 · #{updated}", "secondary"]
+          end
         %>
         <li class="epic-volume epic-<%= color %>">
           <div class="epic-volume-title">
@@ -72,19 +75,16 @@
             <span>已用 <b><%= number_to_human_size(used * 1024) %></b></span>
             <% if percent %>
               <span><%= soft.positive? ? "软限额" : "硬限额" %> <%= number_to_human_size(limit * 1024) %></span>
+              <% if soft.positive? %>
+                <span>硬限额 <%= hard.positive? ? number_to_human_size(hard * 1024) : "未设置" %></span>
+              <% end %>
               <b><%= percent %>%</b>
             <% else %>
               <span>无限额</span>
             <% end %>
           </div>
-          <% if soft.positive? %>
-            <small>硬限额 <%= hard.positive? ? number_to_human_size(hard * 1024) : "未设置" %></small>
-          <% end %>
           <% if quota["epic_status"] == "soft_limit" && grace.positive? %>
             <small>宽限期截止 <%= Time.at(grace).getlocal.strftime("%Y-%m-%d %H:%M") %></small>
-          <% end %>
-          <% if quota["report_stale"] %>
-            <small>最后更新 <%= stamp.positive? ? Time.at(stamp).getlocal.strftime("%Y-%m-%d %H:%M") : "未知" %></small>
           <% end %>
         </li>
       <% end %>

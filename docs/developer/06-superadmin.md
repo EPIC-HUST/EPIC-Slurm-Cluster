@@ -45,7 +45,7 @@ sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-playbook pl
 sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-playbook playbooks/administrators.yml --tags epic_user_ui
 ```
 
-如果只需更新已经安装的首页，在上述目录中运行以下命令即可。该标签会发布 `/var/www/ood/public/epic/` 下的静态资源、个人磁盘配额组件和已有的 `/etc/ood/config/ondemand.d/epic.yml`，不会重新安装用户管理应用、修改 sudoers 或重启所有人的 Web Server。
+如果只需更新已经安装的首页，在上述目录中运行以下命令即可。该标签会发布 `/var/www/ood/public/epic/` 下的静态资源、个人磁盘配额与集群资源组件和已有的 `/etc/ood/config/ondemand.d/epic.yml`，不会重新安装用户管理应用、修改 sudoers 或重启所有人的 Web Server。
 
 ```bash
 sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-playbook playbooks/administrators.yml --tags epic_user_dashboard
@@ -53,7 +53,9 @@ sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-playbook pl
 
 刷新 OOD 首页，在「Pinned Apps」中查找「用户管理」。若仍未显示，用「Help → Restart Web Server」重启自己的 Web Server 后再检查。全新站点首次运行 `ood.yml` 时生成首页配置。
 
-首页用 OOD 的 `dashboard_layout` 将应用、会话和 MOTD 放在左侧，磁盘配额与原生 `system_status` 放在右侧。进度条以软限额为分母，未配置软限额时用硬限额。过期报告标明采集时间。公告保留原生确认操作。升级 OOD 后检查普通用户与管理员各自的应用可见性、启动链接、会话按钮、公告和状态刷新。若卡片样式失配，可以移除 `ondemand.yml.j2` 中的 `custom_css_files` 配置并重新发布首页，原生组件和链接仍保留。
+首页用 OOD 的 `dashboard_layout` 分行排列。首行显示应用和磁盘配额，第二行显示交互会话和集群资源，最后显示 MOTD。没有活动会话时，资源面板会利用整行空间。`epic_cluster_status` 只添加标题，数据和刷新由 OOD 原生 `system_status` 负责。配额进度条以软限额为分母，未配置软限额时用硬限额。过期报告标明采集时间。公告保留原生确认操作。
+
+升级 OOD 后，分别在有会话和无会话时检查首页，确认普通用户和管理员各自的应用可见性、启动链接、连接与取消按钮、公告和状态刷新。若卡片样式失配，可以移除 `ondemand.yml.j2` 中的 `custom_css_files` 配置并重新发布首页，原生组件和链接仍保留。
 
 应用目录由 root 管理，通过所属组和 ACL 对两类管理员开放。应用还检查当前进程的有效身份、实时组成员和仓库中的管理员名单。新增或撤销组成员后需重启对应用户的 OOD Web Server，刷新组权限。应用更新只标记自身的 Passenger 重启文件。
 

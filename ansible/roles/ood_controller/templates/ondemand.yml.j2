@@ -66,12 +66,20 @@ dashboard_layout:
         - width: 8
           widgets:
             - pinned_apps
-            - sessions
-            - motd
         - width: 4
           widgets:
             - epic_disk_quota_status
-            - system_status
+    - columns:
+        - width: 8
+          widgets:
+            - sessions
+        - width: 4
+          widgets:
+            - epic_cluster_status
+    - columns:
+        - width: 12
+          widgets:
+            - motd
 
 remote_files_enabled: true
 remote_files_validation: false

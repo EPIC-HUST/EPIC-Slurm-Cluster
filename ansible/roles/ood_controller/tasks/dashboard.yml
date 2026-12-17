@@ -18,13 +18,14 @@
     mode: "0644"
   loop: [brand.svg, home.css]
 
-- name: Install the EPIC disk quota status widget
+- name: Install the EPIC dashboard widgets
   ansible.builtin.template:
-    src: epic_disk_quota_status.html.erb.j2
-    dest: "{{ ood_configuration_directory }}/apps/dashboard/views/widgets/_epic_disk_quota_status.html.erb"
+    src: "{{ item }}.html.erb.j2"
+    dest: "{{ ood_configuration_directory }}/apps/dashboard/views/widgets/_{{ item }}.html.erb"
     owner: root
     group: root
     mode: "0644"
+  loop: [epic_disk_quota_status, epic_cluster_status]
 
 - name: Install the dashboard behavior configuration
   ansible.builtin.template:
