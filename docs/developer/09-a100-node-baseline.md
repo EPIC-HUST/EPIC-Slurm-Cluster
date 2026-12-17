@@ -1,100 +1,88 @@
 ---
 layout: default
 title: A100 节点基线与资源边界
-parent: 开发者文档
-nav_order: 9
+parent: 系统运维
+nav_order: 5
 ---
 
 # A100 节点基线与资源边界
 
-本文记录 `epic-cluster-compute-a100-01` 区别于普通计算节点的本机配置。Slurm、
-身份、监控和 OOD 的通用配置仍以 Ansible 为准；本页只记录硬件、存储、登录会话
-隔离和容器权限边界。
+维护 `epic-cluster-compute-a100-01` 时，先确认要改的设置由谁管理。Slurm 登记和配额限额由 Ansible 管理。RAID、文件系统初始化和普通登录会话的设备限制需要在主机上核实，重跑剧本无法恢复这些本机配置。
 
 ## 硬件与 Slurm 登记
 
-当前仓库登记的资源为：
+在控制节点运行以下命令，和 `ansible/inventory/host_vars/epic-cluster-compute-a100-01.yml` 对照。
 
-| 项目 | 当前值 |
-|---|---:|
-| CPU core | 128 |
-| Slurm 可调度内存 | 1,024,000 MiB |
-| GPU | 8 × NVIDIA A100 40 GB |
-| 每张 GPU shard | 4 |
-| CPU 超分 | 关闭，每 core 最多分配给 1 个 Slurm 作业 |
+```bash
+node=epic-cluster-compute-a100-01
+scontrol show node "$node"
+scontrol show partition "$node"
+```
 
-机器可读值位于
-`ansible/inventory/host_vars/epic-cluster-compute-a100-01.yml`。内存申请用于展示和
-记账，当前不以 `ConstrainRAMSpace` 强制限制；CPU core 和 GPU 设备由 Slurm cgroup
-约束。
+| 核对项 | 仓库声明或硬件记录 |
+| --- | --- |
+| CPU 拓扑 | 2 个插槽，每个 64 核，每核 1 个线程，合计 128 核 |
+| `RealMemory` | 1,024,000 MiB |
+| GPU | 8 张 NVIDIA A100 40 GB，每张 4 份，共 32 个 shard |
+| 分区 | 与节点同名，`SelectTypeParameters=CR_Core`、`OverSubscribe=NO` |
+| 计费权重 | CPU 核 0.1、完整 GPU 1、shard 0.25 |
+
+同一 CPU 核不会同时分给两个 Slurm 作业。作业 cgroup 打开 `ConstrainCores` 和 `ConstrainDevices`，关闭 `ConstrainRAMSpace`。本分区的内存请求用于显示和记账，不能把请求值当作进程的内存硬上限。若资源数量不符，先查[节点注册状态](../troubleshooting/12-node-state.md)。
 
 ## 本地磁盘
 
-- 系统盘独立承载操作系统、根文件系统和 `/home`；它不是 RAID0 成员。
-- 4 块数据盘组成 RAID0，并挂载为 `/workspace`。
-- `/workspace` 追求容量和吞吐，不提供冗余；任意成员盘故障都可能导致整个阵列数据
-  丢失。
-- `/workspace` 只保存环境、缓存、数据集副本和可重建的运行结果。重要结果必须另有
-  独立副本。
+系统盘承载操作系统、根文件系统和本地 `/home`，不属于数据阵列。四块数据盘组成 RAID0，挂载在 `/workspace`。任一成员盘故障都可能让整个阵列的数据丢失。这里适合放环境、缓存、数据副本和可再生成的结果，重要结果请保留独立副本。
+{: .pg-warn }
 
-当前配额策略：
+在 A100 上核实挂载和配额。`findmnt -T` 返回包含该目录的文件系统，核对 `TARGET` 是否正是预期挂载点，避免在未挂载的数据盘目录里把文件写入根分区。
 
-| 文件系统 | soft limit | hard limit | 宽限期 |
-|---|---:|---:|---:|
+```bash
+lsblk -o NAME,TYPE,SIZE,FSTYPE,MOUNTPOINTS
+cat /proc/mdstat
+findmnt -T /home
+findmnt -T /workspace
+sudo quotaon -p /home
+sudo quotaon -p /workspace
+```
+
+| 文件系统 | 软限额 | 硬限额 | 宽限期 |
+| --- | ---: | ---: | ---: |
 | `/home` | 20 GiB | 30 GiB | 3 天 |
-| `/workspace` | 1 TiB | 不设 hard limit | 7 天 |
+| `/workspace` | 512 GiB | 不设 | 7 天 |
 
-文件系统必须先由超级管理员完成 `usrquota`、`quotacheck` 和 `quotaon` 初始化；Ansible
-的 `disk_quota` role 负责持续设置限额，并把状态发布到 OOD 首页。当前不再使用 Slurm
-Prolog 拒绝超限作业。
+宿主机必须先按实际文件系统完成用户配额初始化，包括核对 `usrquota`、`quotacheck` 和 `quotaon` 是否适用。已有数据盘不要照搬新盘初始化步骤。`disk_quotas.yml` 设置限额、宽限期和采集定时器，`epic-user` 部署只处理相应用户的限额。没有硬限额的文件系统仍会在超过软限且宽限期结束后限制写入。
+
+如果网页显示与表中不符，先用 `sudo quota -s -u visitor --filesystem=/workspace` 查询具体用户，替换示例用户名。区分本地策略尚未部署和[采集报告过期](05-operations.md#配额和存储)，再处理差异。
 
 ## SSH 登录会话与 GPU
 
-普通 SSH、VS Code Remote 和其他登录会话位于 `user.slice`。用户可以使用 CPU、内存、
-本地文件、编辑器和环境管理工具，但不能直接打开物理 GPU；GPU 计算必须进入 Slurm
-作业并申请 `gpu` 或 `shard`。
-
-节点上的本机配置文件为：
-
-```text
-/etc/systemd/system/user.slice.d/no-gpu.conf
-```
-
-其稳定策略是默认关闭设备访问，只放行 shell、PTY、随机数、FUSE 以及 NVIDIA 控制面
-所需设备；不得放行 `/dev/nvidia[0-7]`、`/dev/nvidia-caps/*`、整个 `char-195:*` 或 DRM
-render 节点。修改后必须在维护窗口验证三条路径：
+A100 的普通 SSH 和 VS Code Remote 登录会话进入 `user.slice`，可以使用 CPU、内存和本地文件。物理 GPU 只应在申请到 `gpu` 或 `shard` 的 Slurm 作业中开放。维护时在 A100 上检查设备策略。
 
 ```bash
-# 普通登录会话不能计算
-nvidia-smi
-
-# Slurm 作业只能看到申请到的 GPU
-srun --partition=epic-cluster-compute-a100-01 \
-  --gres=gpu:1 --time=00:05:00 nvidia-smi -L
-
-# 管理员维护入口能看到全部 GPU
-sudo systemd-run --pty --slice=system.slice bash
+systemctl cat user.slice
+systemctl show user.slice -p DevicePolicy -p DeviceAllow
 ```
 
-完整设备清单属于主机本地安全配置。当前仓库尚未管理该 drop-in；重装或修改前应从
-运行节点导出并审阅，不能根据旧笔记盲目覆盖。
+本机 drop-in 为 `/etc/systemd/system/user.slice.d/no-gpu.conf`。它默认限制设备访问，只放行 Shell、PTY、随机数、FUSE 和 NVIDIA 控制面所需设备。不要放行 `/dev/nvidia[0-7]`、`/dev/nvidia-caps/*`、整个 `char-195:*` 或 DRM render 节点。该文件尚未纳入仓库管理。重装前请从可信运行节点备份并审阅实际内容。
+
+在维护窗口验证以下三条路径。测试作业需要可调度的分区和有权限的账号，节点仍处于 `DRAIN` 时先完成本机检查。
+
+**普通登录**。用有 SSH 授权的普通账号登录 A100，运行 `nvidia-smi`。会话不应获得物理 GPU 的计算权限。
+
+**Slurm 作业**。用获准账号在控制节点申请一张整卡，检查可见设备。使用 `/tmp` 作为工作目录，避免依赖两台机器的本地目录结构。
+
+```bash
+srun --partition=epic-cluster-compute-a100-01 --chdir=/tmp \
+  --gres=gpu:1 --time=00:05:00 nvidia-smi -L
+```
+
+**管理员维护**。在 A100 上由超级管理员执行 `sudo systemd-run --pty --slice=system.slice nvidia-smi -L`，应能看到全部 8 张卡。
+
+若普通会话能直接使用 GPU，先核对登录会话所在的 slice、设备规则和容器权限。只有作业内设备异常时，按[作业内 GPU 不可见](../troubleshooting/04-gpu-visibility.md)检查申请、GRES 和 cgroup。
 
 ## Rootful 与 rootless Docker
 
-两种 Docker 可以共存，但用途、socket 和权限必须分开：
-
-- rootful Docker 是系统服务。Ansible 管理的 DCGM Exporter 以 `root` 身份在
-  `system.slice` 中使用它；普通用户既不属于 `docker` 组，也没有启动 rootful 容器的
-  sudo 权限。
-- 不得把 `/var/run/docker.sock` 改成所有用户可写，也不得仅为方便把普通用户加入
-  `docker` 组；这等价于授予主机 root 能力。
-- rootless Docker 使用用户自己的 daemon、socket 和数据目录，不连接 rootful socket。
-  它只能在 Slurm 作业内启动，使 daemon 和容器随作业 cgroup 一起结束。
-- rootless 启动脚本和 NVIDIA runtime 组合尚未由本仓库管理。发布用户命令前，必须在
-  当前 Docker、NVIDIA Container Toolkit 和 cgroup 版本上重新验收；旧 Notion 命令只
-  能作为历史参考。
-
-检查权限边界：
+系统 Docker 供 `system.slice` 中的 DCGM Exporter 使用。检查服务、组成员和 socket 权限。
 
 ```bash
 systemctl is-active docker
@@ -103,26 +91,16 @@ stat -c '%A %U:%G %n' /var/run/docker.sock
 systemctl status nvidia-dcgm-exporter --no-pager
 ```
 
+普通用户不应加入 `docker` 组或通过 sudo 启动系统容器。不要把系统 socket 改成所有人可写。Docker 官方将[该组的访问权限](https://docs.docker.com/engine/install/linux-postinstall/#manage-docker-as-a-non-root-user)视为主机 root 级权限。
+
+用户自己的 rootless Docker 需要独立的 daemon、socket 和数据目录。若提供此功能，要求 daemon 和容器在 Slurm 作业内启动并随作业 cgroup 结束。当前仓库未管理这套启动脚本与 NVIDIA runtime 组合。发布使用说明前，应按实际 Docker、NVIDIA Container Toolkit 和 cgroup 版本验证隔离与退出清理，旧笔记不能作为已经验收的证据。
+
 ## 不再使用的旧机制
 
-- 不使用 Slurm Prolog 提示磁盘超限；OOD 首页已经展示配额状态。
-- 不运行 `gpu_sample.sh`、`gpu_idle_detect.sh` 等 GPU 空转筛选 timer；管理员通过
-  Grafana 观察异常并处理对应作业或使用者。
-- 不恢复旧主机名、旧 IP、`/nas`、`/net` 或 `/nfs-drop`。
+- 配额由文件系统执行，OOD 首页显示状态。不要恢复用 Slurm Prolog 提示或拒绝超限作业的旧做法。
+- 管理员从 Grafana 检查异常占用，再核对作业和用户。无需恢复 `gpu_sample.sh`、`gpu_idle_detect.sh` 等空转筛选 timer。
+- 使用稳定主机名和[现行存储路径](10-shared-storage.md)，不恢复旧 IP、`/nas`、`/net` 或 `/nfs-drop`。
 
 ## 现场核验
 
-涉及磁盘、设备策略或容器权限时，先读取现场再变更：
-
-```bash
-lsblk -o NAME,TYPE,SIZE,FSTYPE,MOUNTPOINTS
-cat /proc/mdstat
-findmnt /home /workspace
-quotaon -p /home
-quotaon -p /workspace
-systemctl cat user.slice
-systemctl show user.slice -p DevicePolicy -p DeviceAllow
-```
-
-节点进入 `DOWN`、`DRAIN` 或 `INVALID_REG` 时，使用
-[节点状态故障](../troubleshooting/12-node-state.md)，不要顺带重建 RAID、配额或设备策略。
+交接时记录磁盘布局、两个挂载点、实际配额、三类会话的设备可见性和 exporter 状态。任一项与预期不符，保留证据并限制受影响的使用方式。节点登记失败时不要顺带重建 RAID、重置配额或放宽设备权限。

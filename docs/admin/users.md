@@ -1,147 +1,134 @@
 ---
 layout: default
 title: 用户管理
-parent: 管理员文档
+parent: 管理员指南
 nav_order: 1
 ---
 
 # 用户管理
 
-从 OOD 首页的「Pinned Apps」点击「User Management」，也可以从 Clusters 菜单进入，或直接打开 `/pun/sys/epic_users/`。页面使用当前 OOD 身份，与 OOD Shell 中的 `sudo epic-user` 共用清单和操作记录。
+<img class="peppa-float" src="{{ '/assets/img/peppa-admin.png' | relative_url }}" alt="猪爸爸">
 
-用户目录、详情及待部署变更会标明「普通用户」「业务管理员」或「超级管理员」。在「全部身份」中选择一类即可筛选。身份以 `ansible/vars/administrators.yml` 中的配置为准。
+给新同学开通账户，先在 OOD 首页的 **Pinned Apps** 里打开 **User Management**。也可以从 **Clusters** 菜单进入，或直接访问 `/pun/sys/epic_users/`。页面使用你当前的 OOD 身份，与控制节点上的 `sudo epic-user` 共用清单和操作记录。
 
-| 操作 | 业务管理员 | 超级管理员 |
-| --- | --- | --- |
-| 维护普通用户 | 可修改 | 可修改 |
-| 调整两类管理员的用户组、Slurm 记账账户、节点 SSH 和 Slurm 授权 | 只读 | 可修改，含本人 |
-| 停用管理员或设置管理员有效期 | 不可操作 | 先通过配置撤销管理员身份并部署 |
-| 任免管理员 | 不可操作 | 通过[管理员配置和剧本](../developer/06-superadmin.md#管理员权限收敛)办理 |
-
-要调整管理员的资源，超级管理员点击目标用户，在「编辑资源权限」中修改并保存。用户组只包含受管资源组。变更不会修改 sudo 权限或 Slurm 管理级别。
+**在「用户目录」里搜到名字，说明清单已保存。** 还要到「待部署」检查并部署，才能让集群按新配置提供访问权限。新用户和恢复使用的用户还需要在终端设置 OOD 密码。
+{: .pg-note }
 
 ## 网页操作
 
-1. 在「用户目录」中按用户名或 UID 搜索，按用户组、记账账户、节点和权限组合筛选。「即将到期」表示未来 30 天内到期。列表显示已保存的配置，停用和到期账户的原授权可在详情查看。
-2. 点击「新增用户」分配 UID、选择用户组和记账账户，逐台勾选 SSH、Slurm。也可以点击已有用户修改授权、调整有效期、停用或恢复。**保存只会更新清单**。如遇版本冲突，请刷新并核对其他管理员的修改。
-3. 打开「待部署」，核对所有人的变更，勾选需要延后的离线计算节点。已延后的节点默认勾选，取消勾选表示本次恢复同步。点「预览计划」，核对恢复节点和账户、SSH、公钥读取、OOD 远程文件、配额、Slurm 及到期回收的范围。
-4. 点「检查」，等待后台检查成功。确认执行范围后点击「部署变更」并再次确认。检查与部署必须由同一人完成。版本、延后节点或重试范围变化后，请重新预览并检查。网页只处理增量任务。
-5. 关闭浏览器不会取消已启动的后台任务。重新打开「待部署」查看最近任务的结果。若检查已通过，重新选择同一批延后节点并预览即可继续。部署失败或中断可能已有部分修改生效，请检查重试范围。新增或恢复用户还需在终端[设置 OOD 密码](commands.md#修改-ood-密码)。
-6. 「操作历史」按北京时间显示最近 100 条记录，展开可查看具体修改。页面不提供删除账户、修改 UID、重置密码或运行任意命令的入口。
+「用户目录」可以按用户名或 UID 搜索，也可以按用户组、记账账户、节点和权限组合筛选。「操作历史」显示最近 100 条记录，展开后可以对比修改前后的配置。
 
-## 查询与筛选
+假设要给访客 `visitor` 开通 90 天的访问权限。访客只需向一台 RTX 4070 节点提交 Slurm 作业，无需直接登录计算节点。
 
-命令帮助和文件浏览无需 sudo。业务管理员与超级管理员均可直接读取清单、快照和操作日志。新加入管理员组后请重新登录，让组权限生效。
+### 1. 查重并填写账户
 
-```bash
-epic-user --help
-epic-user add --help
-ls -l /srv/epic/registry/snapshots/
-less /srv/epic/registry/registry.yml
-less /srv/epic/registry/applied.yml
-tail -n 10 /srv/epic/registry/history.jsonl
-```
+在「用户目录」搜索用户名或 UID。已有账户可以点开查看详情，停用或到期的账户也保留了原来的授权。需要继续使用时，先看[续期](#有效期与续期)或[恢复](#停用和恢复)步骤。
 
-`registry.yml` 是已保存的最新清单，`applied.yml` 是最近一次部署成功的基线。首次部署前可能还没有基线。请通过 `sudo epic-user` 修改清单，以保留校验和操作记录。
+确认是新用户后，点「新增用户」。按[用户与组 ID 说明](../id_table_example.md)选择一个未使用的 UID（10000–19999）。示例中的 UID 仅供参考。
 
-```bash
-sudo epic-user list
-sudo epic-user list --group EPIC-RL
-sudo epic-user list --account epic-rl --right slurm --host epic-cluster-compute-rtx4070-01
-sudo epic-user show exampleuser
-sudo epic-user history --last 10
-```
+| 表单项目 | 这次怎么填 | 作用 |
+| --- | --- | --- |
+| 用户名、UID | `visitor`、`10901` | 私有组 GID 与 UID 相同，主目录为 `/home/visitor`，默认 shell 为 `/bin/bash` |
+| Slurm 记账账户 | `epic-rl` | 用于资源记账和限额 |
+| Linux 用户组 | 勾选 `EPIC-RL` | 授予相应的受管组权限 |
+| 计算节点授权 | 在 `RTX4070-01` 一行只勾「Slurm 提交」 | 允许向这个节点提交作业，不开通「SSH 直连」 |
+| 有效期 | 选「按天设置」，填 `90` | 从今天起算，默认选项为「永久有效」 |
 
-查询显示清单中的期望配置。用 `plan` 查看待部署范围，用 `check` 检查节点和 SlurmDBD。历史记录包含操作人、时间和修改前后的配置。
+记账账户和用户组都不会自动授予计算节点权限。「SSH 直连」和「Slurm 提交」逐台独立设置，未勾选的节点默认不授权。有效用户默认获得控制节点的受管 SSH 公钥。
 
-## 新增用户
+点「保存到清单」。如果提示版本冲突，请刷新页面，核对其他管理员刚保存的修改后再操作。
 
-先按[用户与组 ID 说明](../id_table_example.md)选择未使用的 UID。以下示例为用户分配两个 Linux 组和一个 Slurm 记账账户。
+### 2. 核对这次会部署哪些变更
 
-```bash
-sudo epic-user add exampleuser --uid 10099 --account epic-rl \
-  --groups EPIC-RL,CGCL \
-  --access epic-cluster-compute-a100-01=ssh,slurm \
-  --access epic-cluster-compute-rtx4070-01=slurm
-```
+打开「待部署」，展开用户名查看修改前后的配置。**一次部署会处理所有管理员已保存的变更和需要重试的任务**，其中可能还有其他用户的停用、到期回收或权限调整。
 
-私有 GID 与 UID 一致。用户目录为 `/home/<用户名>`，默认 shell 为 `/bin/bash`。活动用户默认获得控制节点受管 SSH 公钥。计算节点逐台授权，未列出的节点默认无权限。Slurm Account 用于资源记账和限额，加入组织不会自动授予任何分区。
+如有离线计算节点，在「延后离线节点」中勾选。已延后的节点默认勾选，取消勾选表示这次要[恢复同步](#离线节点的延后与恢复)。
 
-## 有效期与续期
+点「预览计划」，展开「执行范围」。核对各节点的账户、SSH 和配额任务，以及从控制节点读取公钥、更新 OOD 远程文件和 Slurm 授权的名单。若出现「到期回收」，请特别核对用户名，部署会移除这些用户的 OOD 密码并取消仍在排队的作业。
 
-`add` 可以选用 `--expires YYYY-MM-DD`、`--valid-days N` 或 `--permanent`。不传时默认长期有效。旧清单迁移不推测创建日期，也不自动设置截止日。
+### 3. 检查并确认部署
+
+1. 点「检查」，等待后台显示检查成功。检查不会创建账户或分发密钥。新用户尚不存在时，可能出现文件属主检查警告。
+2. 由**刚才执行检查的人**点「部署变更」。再次核对弹窗里的版本、延后和恢复的节点、到期回收名单，确认后开始部署。若清单版本、节点选择或重试范围有变化，请重新预览和检查。
+3. 等「待部署」显示部署成功，核对页首的清单版本和已部署版本，再查看是否仍有延后或未完成的任务。网页只提供增量部署入口。
+
+关闭浏览器不会取消后台任务。回到「待部署」可以查看最近一次结果。若上次检查已经通过，重新选择相同的节点并预览，计划仍一致时可以继续部署。页面暂时取不到后台状态时，等它自动重试，避免重复提交。
+
+### 4. 设置密码并确认能用
+
+部署成功后，打开[控制节点终端](../user/07-cmd-access.md)，执行下面的命令，按提示输入新密码并再次确认。
 
 ```bash
-sudo epic-user add visitor --uid 10901 --account epic-rl --groups EPIC-RL \
-  --access epic-cluster-compute-rtx4070-01=slurm --valid-days 90
-sudo epic-user list --expiring 30
-sudo epic-user list --expired
-sudo epic-user show visitor
+sudo epic-user ood-passwd visitor
 ```
 
-日期按北京时间计算，截止日是**不再有效的第一天**。例如 `--expires 2028-07-01` 表示最后可用日为 2028 年 6 月 30 日。剩余 30 天内显示 `expiring`，到期后显示 `expired`。下列续期方式任选其一。
+密码立即生效。请勿把密码写进命令、清单或工单。此命令只适用于已部署且有效的普通账户。若相关部署中断，请先完成重试。管理员密码问题交给超级管理员处理，详见[修改 OOD 密码](commands.md#修改-ood-密码)。
 
-```bash
-sudo epic-user renew visitor --expires 2028-07-01
-sudo epic-user renew visitor --days 90
-sudo epic-user renew visitor --permanent
-```
-
-按天续期从当前截止日和今天中较晚的一天起算。已停用用户可续期，仍需单独执行 `enable` 才能恢复。仅执行 `enable` 不能延长已过期的有效期。管理员名单中的用户须保持永久有效。
-
-**开通和续期需要执行下方的检查与部署。** 未部署的续期不会阻止旧日期生效。定时器在北京时间 00:05 检查已部署的清单。可以用 `sudo epic-user expire --check` 预览本次到期回收，使用 `sudo epic-user expire` 立即处理。到期会移除 OOD 密码、禁止新提交、取消仍在排队的作业，保留正在运行的作业和用户文件。现有登录会话不会被强制终止。恢复已过期账户后需重新设置 OOD 密码，已取消的作业不会自动恢复。
+请访客登录 OOD，打开 Jupyter 表单，确认 **Target host** 中能选到获准的 RTX 4070 节点。还可以提交一个[短测试作业](../user/04-shared-resources.md#在-slurm-脚本中申请)，记得把示例脚本中的分区改为 `epic-cluster-compute-rtx4070-01`。本例只授予了提交权限，验收时无需直连计算节点。
 
 ## 修改权限
 
-每个 `--access` 替换一台主机的完整授权。可以填写 `ssh`、`slurm`、`ssh,slurm` 或 `none`。未指定的主机保持原样。`--groups` 替换全部受管附加组，空字符串表示清空。
+在「用户目录」点开用户，调整记账账户、Linux 用户组或计算节点授权。取消某项勾选会撤销该项授权。保存后按[网页操作](#网页操作)检查并部署。
 
-```bash
-sudo epic-user edit exampleuser --access epic-cluster-compute-rtx4070-01=ssh,slurm
-sudo epic-user edit exampleuser --access epic-cluster-compute-a100-01=none
-sudo epic-user edit exampleuser --groups CGCL --account cgcl
-```
+- 改动 SSH 权限会更新受管公钥、控制节点 SSH 配置和 OOD 远程文件（Remote Files）。用户自行添加的公钥会保留。
+- 改动 Slurm 权限会更新 SlurmDBD 和 OOD 分区菜单。正在使用的关联可能无法移除，撤权前请[检查运行和排队的作业](jobs.md)。
 
-SSH 变更更新受管公钥、控制节点 SSH 配置和 OOD Remote Files。用户自行添加的公钥不会被删除。Slurm 变更更新 SlurmDBD 和 OOD 分区菜单。正在使用的关联会阻止移除，先检查运行和排队作业。
+### 谁能调整管理员权限
 
-## 检查和部署
+「用户目录」、详情和待部署变更都会标出身份。用「全部身份」可以筛选普通用户、业务管理员和超级管理员。
 
-```bash
-sudo epic-user validate
-sudo epic-user plan
-sudo epic-user check
-sudo epic-user apply
-```
+| 操作 | 业务管理员 | 超级管理员 |
+| --- | --- | --- |
+| 开通和维护普通用户 | 可以 | 可以 |
+| 修改两类管理员的资源权限 | 只读 | 可以，包括本人 |
+| 任免管理员 | 无权操作 | 修改管理员配置并部署 |
 
-一次部署处理所有已保存的变更。多人操作时可以将 `plan` 返回的版本号传给 `sudo epic-user apply --revision 12`（示例版本为 12）。如果期间有人修改清单，部署会中止。检查模式不会创建账户或分发密钥，新用户尚不存在时可能出现属主检查警告。正式执行后核对用户登录和作业提交，新增用户还需[交互设置 OOD 密码](commands.md#修改-ood-密码)。
+超级管理员打开管理员账户后，可在「编辑资源权限」里修改受管资源组、记账账户、节点 SSH 和 Slurm 授权。这些变更不会改变 sudo 权限或 Slurm 管理级别。
 
-计算节点离线时，在 `plan`、`check` 和 `apply` 使用同样的 `--defer` 参数。
+管理员身份由 `ansible/vars/administrators.yml` 管理。两类管理员都必须保持永久有效。需要停用管理员或设置截止日时，先由超级管理员按[管理员配置和剧本](../developer/06-superadmin.md#管理员权限收敛)撤销其管理员身份并部署，再按普通用户办理。
 
-```bash
-sudo epic-user plan  --defer epic-cluster-compute-a100-01
-sudo epic-user check --defer epic-cluster-compute-a100-01
-sudo epic-user apply --defer epic-cluster-compute-a100-01
-```
+## 有效期与续期
 
-部署后，`deferred_hosts` 中的节点持续延后，积压任务保存在 `pending`。即使没有任务，`apply --defer` 也会记住选择。后续普通部署、`--full` 和定时到期回收都会跳过这些节点的本地操作。控制节点的 SSH、OOD 和 Slurm 授权仍会按变更更新。延后不会自动将节点设为 Slurm 的 DRAIN 状态。
+**截止日是按北京时间计算的首个不可用日。** 例如，访客需要用到 2028 年 6 月 30 日，就把截止日填为 `2028-07-01`。未来 30 天内到期的用户会出现在「即将到期」中。
 
-节点恢复后，在网页取消勾选该节点并预览、检查、部署，或者依次执行以下命令。可重复指定 `--resume` 恢复多台节点。
+点开用户，选择「调整有效期」。可以指定新的截止日、改为永久有效，或按天延长。按天续期从原截止日和今天中较晚的一天起算，提前续期不会损失剩余天数。旧清单迁移时不推算创建日期，也不自动设置截止日。
 
-```bash
-sudo epic-user plan  --resume epic-cluster-compute-a100-01
-sudo epic-user check --resume epic-cluster-compute-a100-01
-sudo epic-user apply --resume epic-cluster-compute-a100-01
-```
+**续期请在原截止日前完成部署。** 每天北京时间 00:05，定时器按已部署的清单检查到期账户。只保存新日期，旧日期仍会生效。
+{: .pg-warn }
 
-成功后再次运行 `sudo epic-user plan`，确认该节点已从延后列表移除并补齐身份、SSH 和配额，再恢复调度。恢复失败时保留延后状态，重试仍需明确指定恢复节点。
+到期回收会移除 OOD 密码、禁止新提交并取消仍在排队的作业。正在运行的作业、已有登录会话和用户文件会保留。对已经回收的账户，续期并部署后还要重新设置 OOD 密码，已取消的作业需要重新提交。
 
 ## 停用和恢复
 
-```bash
-sudo epic-user disable exampleuser
-sudo epic-user check
-sudo epic-user apply
-```
+人工停用与自然到期分别记录。续期不会解除停用，恢复也不会延长有效期。如果两种情况同时存在，请完成两项操作后再部署。
 
-停用保留 UID、数据和原授权记录。部署会设置账户过期和禁止登录的 shell，撤销受管组、集群公钥及分区授权，移除 OOD 密码条目。已有会话和作业需另行处理。任何失败或延后的任务都要复查，不能据此认定全部权限已收回。
+- **停用账户时**，点「停用用户」再点「确认停用」。部署会将账户设为过期，换用禁止登录的 shell，撤销受管组、集群公钥和分区授权，并移除 OOD 密码。系统保留 UID、用户文件和原授权记录。请另行处理已有会话和作业，并检查失败或延后的任务，确认各节点已完成撤权。
+- **恢复账户时**，点「恢复用户」再点「确认恢复」，核对保留的授权和截止日。停用期间可续期，需先恢复才能编辑授权。部署成功后重新设置 OOD 密码。
 
-恢复使用 `sudo epic-user enable exampleuser`，检查并部署后重新设置 OOD 密码。工具不删除主目录，不提供改名和修改既有 UID 的命令。
+网页不提供删除账户、修改 UID、重置密码或运行任意命令的入口。`epic-user` 也不提供删除主目录、改名或修改既有 UID 的命令。
+
+## 离线节点的延后与恢复
+
+勾选延后并部署后，系统把节点记在 `deferred_hosts` 中，把待补的账户、SSH 和配额任务记在 `pending` 中。即使当时没有积压任务，延后选择也会保留。后续普通部署、全量部署和定时到期回收都会跳过这些节点的本地操作。
+
+控制节点上的 SSH、OOD 和 Slurm 授权仍会更新。延后不会自动把节点设为 Slurm 的 `DRAIN` 状态，需单独处理调度。
+
+节点上线后，在「待部署」取消勾选该节点，预览时核对「恢复同步」名单，再检查并部署。成功后重新预览，确认节点已从延后列表移除，账户、SSH 和配额任务都已补齐，再恢复调度。恢复失败时节点仍处于延后状态，重试时要再次明确选择恢复。
+
+## 部署失败或中断
+
+部署中断前，部分节点可能已经应用了变更。即使后来把清单改回原样，仍要核对重试范围。
+
+1. 在「待部署」记录失败的阶段、版本和页面给出的日志单元名 `epic-user-web-<任务 ID>.service`。如需查看系统日志或直接运行 Ansible，请联系超级管理员。
+2. 排除故障后重新预览，展开执行范围查看重试用户和节点。确认是否需要继续延后离线节点，或恢复已经上线的节点。
+3. 重新检查并确认部署。成功后复查待部署列表和用户的实际访问权限。
+
+## 命令行参考
+
+<a id="查询与筛选"></a>
+<a id="新增用户"></a>
+<a id="调整授权"></a>
+<a id="续期停用与恢复"></a>
+<a id="检查和部署"></a>
+
+在控制节点可以用 `epic-user` 完成同样的管理操作。按需要查阅[查询与筛选](commands.md#查询与筛选)、[新增用户](commands.md#新增用户)、[调整授权](commands.md#调整授权)、[续期与恢复](commands.md#续期停用与恢复)或[检查和部署](commands.md#检查和部署)。

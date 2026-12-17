@@ -1,0 +1,7 @@
+// Widen the reading column without moving the mobile navigation breakpoint.
+$content-width: 65rem;
+$nav-width: 17.5rem;
+$media-queries: map-merge($media-queries, (lg: $content-width + $nav-width));
+$nav-list-item-height: 2.625rem;
+$content-line-height: 1.8;
+$body-font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;

@@ -4,33 +4,66 @@ title: 文档导航
 nav_order: 2
 ---
 
-# EPIC 集群文档
+<div class="peppa-banner">
+  <div>
+    <h1 id="epic-集群文档">EPIC 集群文档</h1>
+    <p>第一次来？跟佩奇一起打开 JupyterLab，看看你的 Python 代码跑在哪台机器上。</p>
+    <div class="epic-actions">
+      <a href="{{ '/user/01-quick-start.html' | relative_url }}">快速开始</a>
+      <a href="https://epic-cluster-controller-01:8443/">进入集群</a>
+      <a href="https://github.com/epic-hust/EPIC-Slurm-Cluster/issues/new/choose">提交问题</a>
+    </div>
+  </div>
+  <img src="{{ '/assets/img/peppa-home.png' | relative_url }}" alt="佩奇一家">
+</div>
 
-EPIC 集群通过 Open OnDemand 提供网页入口，通过 Slurm 提交和管理计算任务。每台计算主机有自己的 Slurm 分区，用户应在提交时明确选择目标主机。
+点击「进入集群」打开 Open OnDemand（OOD）。你在网页上提交作业，Slurm 负责分配计算资源。如果浏览器找不到主机名，请看[如何设置 hosts](user/01-quick-start.md#hosts)。
 
-访问地址：[https://epic-cluster-controller-01:8443/](https://epic-cluster-controller-01:8443/)
+<a id="常用入口"></a>
 
-<span style="color:red">必须将控制节点的ip注册至本地的hosts文件才能正常访问网站</span>
-```
-222.20.99.125 epic-cluster-controller-01
-```
+## 今天想做什么？
 
-## 按读者查找
+<div class="epic-grid">
+  <a href="{{ '/user/02-jobs.html' | relative_url }}">
+    <strong>提交训练任务</strong>
+    <span>从模板创建作业，修改脚本，查看运行结果。</span>
+  </a>
+  <a href="{{ '/user/04-shared-resources.html' | relative_url }}">
+    <strong>选 GPU 和 CPU</strong>
+    <span>比较共享 GPU 和整卡，按程序需要申请 CPU 核数。</span>
+  </a>
+  <a href="{{ '/user/03-queue.html' | relative_url }}">
+    <strong>了解排队顺序</strong>
+    <span>看看资源申请量、运行时限和近期用量怎样影响调度。</span>
+  </a>
+  <a href="{{ '/user/05-storage.html' | relative_url }}">
+    <strong>存数据，配环境</strong>
+    <span>给数据集和软件缓存选目录，了解哪些文件需要备份。</span>
+  </a>
+  <a href="{{ '/user/06-ssh-connect.html' | relative_url }}">
+    <strong>用 VS Code 远程开发</strong>
+    <span>配置 SSH 跳板，从自己的电脑打开计算节点上的项目。</span>
+  </a>
+  <a href="{{ '/user/07-cmd-access.html' | relative_url }}">
+    <strong>打开网页终端</strong>
+    <span>在控制节点上用 Slurm 命令查队列和作业记录。</span>
+  </a>
+</div>
 
-- **用户**：从[用户文档](user/index.md)开始，了解登录、提交任务和存储。
-- **管理员**：从[管理员文档](admin/index.md)开始，了解日常操作、部署、权限、监控和 OOD。
-- **开发者**：从[开发者文档](developer/index.md)开始，了解仓库、Ansible、IAPP 和文档维护。
-- **故障手册**：从[统一故障入口](troubleshooting/index.md)查询用户、管理员和开发者问题。
-- **Other**：从[操作与历史记录](other/index.md)查找一次部署、手工软件准备和旧文档去向。
+第一次提交批处理作业？跟着[第一个批处理实验](user/first-batch.md)走一遍，看看作业号、日志和计算结果怎样对应。
 
-## 常用入口
+## 常见故障
 
-- [用户快速开始](user/01-quick-start.md)
-- [提交 Interactive App 和批处理任务](user/02-jobs.md)
-- [管理员命令](admin/commands.md)
-- [新增计算节点](developer/07-add-node-checklist.md)
-- [故障手册](troubleshooting/index.md)
-- [IAPP 开发](developer/03-apps.md)
-- [Other：操作与历史记录](other/index.md)
+- [作业一直排队](troubleshooting/01-job-pending.md) · [刚启动就失败](troubleshooting/02-job-failed.md) · [JupyterLab 连不上](troubleshooting/03-interactive-app.md)
+- [看不到 GPU](troubleshooting/04-gpu-visibility.md) · [磁盘空间不足](troubleshooting/05-disk-space.md) · [瞬间完成却没结果](troubleshooting/17-job-finishes-immediately.md) · [查看全部故障](troubleshooting/index.md)
 
-[提交 Issue](https://github.com/epic-hust/EPIC-Slurm-Cluster/issues/new/choose) 前，请先查看对应读者文档并附上最小复现信息。
+还有问题？[提交 Issue](https://github.com/epic-hust/EPIC-Slurm-Cluster/issues/new/choose) 时，请写明目标主机、作业号和复现步骤。贴日志或截图前，先遮住密码、密钥和令牌。
+
+<a id="按读者查找"></a>
+
+## 文档与维护入口
+
+- [快速入门](user/start.md)带你跑通第一个实验。[用户指南](user/index.md)介绍应用、脚本、数据和作业管理。
+- [管理员指南](admin/index.md)介绍开通账户、部署授权和处理作业，也可以直接查[管理员命令](admin/commands.md)。
+- [系统运维](developer/operations.md)面向维护主机和服务的超级管理员。[开发者指南](developer/index.md)介绍仓库、Ansible 和交互应用开发。
+- [术语与命令速查](other/reference.md)帮你读懂门户和 Slurm 输出。[附录](other/index.md)还收录部署清单和历史记录。

@@ -1,7 +1,7 @@
 ---
 layout: default
 title: Identity 预检报 UID/GID 冲突
-parent: 故障手册
+parent: 故障排查
 nav_order: 14
 ---
 
@@ -9,35 +9,40 @@ nav_order: 14
 
 # Identity 预检报 UID/GID 冲突
 
-`users.yml` 是集群数字身份的唯一权威来源。不要修改清单去迎合新节点，而是将新节点
-单向校准。`epic-cluster-compute-rtx4070-02` 曾遇到：
+`Identity preflight failed on …` 表示目标主机的已有用户或组与清单不一致。预检会比较完整的用户和组数据库，冲突对象可能是这次没编辑的用户，也可能是本地未纳管账户。单纯缺少用户通常会进入创建流程。
 
-| 用户 | 节点原 UID:主 GID | 清单要求 UID:主 GID |
-|---|---:|---:|
-| `yeyuanlin` | `1002:1003` | `10006:10006` |
-| `yanghao` | `1004:1004` | `10010:10010` |
-| `xiangxuxin` | `1001:1001` | `10011:10011` |
+## 先找出冲突的两端
 
-确认这些用户已退出目标节点、该节点没有相关作业，并记录需要校准的实际账号。以每个
-用户的清单值执行：
+业务管理员先保留主机名、失败版本和完整冲突行。用实际用户名替换 `visitor`，在控制节点查看清单和计划。
 
 ```bash
-sudo groupmod --gid <expected-gid> <user>
-sudo usermod --uid <expected-uid> --gid <expected-gid> <user>
-sudo chown -R <user>:<user> /home/<user>
+sudo epic-user show visitor
+sudo epic-user plan
 ```
 
-如果该用户在其他本地文件系统拥有文件，还必须先用 `findmnt` 和旧 UID/GID 清点，不能
-只修改 `/home`。共享 NFS 必须保持断开，避免在远端文件系统上误改属主。
+`epic-user` 部署时使用本次选定的清单版本。`/srv/epic/registry/registry.yml` 保存最新配置，`applied.yml` 是已部署基线。单独执行的基础设施剧本默认通过 `ansible/vars/users.yml` 读取基线。排查旧任务时，先核对版本，避免将后来保存的修改当成失败时的配置。
 
-返回控制节点重新收敛：
+超级管理员在**报错主机**上同时按名字和编号查询。假设清单要求 `visitor` 的 UID 和私有组 GID 都是 `10901`，请将示例值替换为冲突行中的实际值。
 
 ```bash
-cd /srv/epic/repos/EPIC-Slurm-Cluster/ansible
-export ANSIBLE_CONFIG="$PWD/ansible.cfg"
-node=<target-node>
-
-ansible-playbook playbooks/users.yml --limit "$node" --check --diff
-ansible-playbook playbooks/users.yml --limit "$node"
-ansible-playbook playbooks/users.yml --limit "$node" --check --diff
+getent passwd visitor
+getent group visitor
+getent passwd 10901
+getent group 10901
+findmnt
 ```
+
+| 观察结果 | 下一步 |
+| --- | --- |
+| 同名用户的 UID 或主 GID 不符 | 先核实账号是否属于同一个人，再比对旧、新编号下的文件属主。 |
+| 目标编号已经属于其他用户或组 | 停止同步，查清现有身份来源和数据归属。直接复用编号会让文件归属出错。 |
+| 组名或组号不一致 | 分清私有组与受管资源组，再核对组清单、成员和文件组权限。 |
+
+## 校准前先保护数据
+
+由超级管理员安排维护，确认相关用户已退出、作业已结束，并检查旧编号下的进程和文件。按挂载点清点每个本地文件系统，包括主目录以外的数据。排除共享 NFS 和嵌套挂载，记录原属主及权限，确认备份和恢复办法后再做针对性的身份迁移。
+
+不要为了迁就一台新机器修改已有用户的集群 UID，也不要对整个主目录递归执行 `chown`。目录内可能有他人的文件、共享组文件或挂载点。
+{: .pg-warn }
+
+修复后在目标主机重复 `getent` 查询，确认名称、UID、主 GID 和私有组一致。再到控制节点核对[重试范围并重新检查部署](06-user-onboarding.md)。恢复调度前确认原用户能访问自己的文件，同时保留原有组权限。

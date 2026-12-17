@@ -4,9 +4,15 @@ EPIC 是一个以 Open OnDemand 为网页入口、Slurm 为任务调度器的实
 
 ## 从这里开始
 
-- [在线文档](https://epic-hust.github.io/EPIC-Slurm-Cluster/)：按用户、管理员、开发者和故障手册分类。
-- [新在线文档](https://effieguoxufei.github.io/EPIC-Slurm-Cluster/)：按用户、管理员、开发者和故障手册分类。
-- [仓库结构与开发说明](https://epic-hust.github.io/EPIC-Slurm-Cluster/developer/)：修改 Ansible 或 OOD 应用前先阅读。
-- [提交问题或需求](https://github.com/epic-hust/EPIC-Slurm-Cluster/issues/new/choose)：请附上复现步骤、任务信息和必要的日志片段。
+打开[在线文档](https://epic-hust.github.io/EPIC-Slurm-Cluster/)，或直接在仓库中按任务查阅。
 
-普通用户请直接阅读[用户文档](docs/user/index.md)；管理员请从[管理员文档](docs/admin/index.md)开始；部署代码的维护者请查看[开发者文档](docs/developer/index.md)；所有已知问题统一查看[故障手册](docs/troubleshooting/index.md)。一次部署、手工软件准备和历史记录见 [Other](docs/other/index.md)。
+| 我想做什么 | 从哪里开始 |
+| --- | --- |
+| 第一次使用集群 | [快速入门](docs/user/start.md) |
+| 提交实验、管理数据或连接节点 | [用户指南](docs/user/index.md) |
+| 维护账户、授权和作业 | [管理员指南](docs/admin/index.md) |
+| 部署服务、接入节点或维护存储 | [系统运维](docs/developer/operations.md) |
+| 修改代码、配置、应用或文档 | [开发者指南](docs/developer/index.md) |
+| 定位错误、查命令或旧资料 | [故障排查](docs/troubleshooting/index.md) · [附录](docs/other/index.md) |
+
+[提交问题或需求](https://github.com/epic-hust/EPIC-Slurm-Cluster/issues/new/choose)时，请附上复现步骤、相关作业号和脱敏后的日志片段。

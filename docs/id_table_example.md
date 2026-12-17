@@ -1,18 +1,20 @@
-| group   |gid    | username    | uid        |                    |
-|---------|-------|-------------|------------|--------------------|
-|EPIC-RL  | 20000 |             |            |gid自20000递增，最后一位是组号       |
-|         |       |liuhongbo    | 10000      |uid为10000-19999，第二位是组号    |
-|         |       |yinjiajie    | 10001      |                    |
-|         |       |wangtongyu   | 10002      |                    |
-|CGCL     | 20001 |             
-|         |       |chenjunhao   | 11001      |                    |
-|MLLMs    | 20002 |             
-|         |       |yantianyu    | 12001      |                    |
-|         |       |lijiahui     | 12002      |                    |
-|         |       |jianan       | 12003      |                    |
-|CV3D     | 20003 |             
-|         |       |wangzhaoxuan | 13001      |                    |
-|         |       |wanghao      | 13002      |                    |
-|         |       |zengshipeng  | 13003      |                    |
-|nue      | 20004 |             
-|         |       |wangjiaxiang | 14001      |                    |
+---
+layout: default
+title: 用户与组 ID 说明
+nav_exclude: true
+search_exclude: true
+---
+
+# 用户与组 ID 说明
+
+[新增用户](admin/users.md)时，先按所在组找到对应的 UID 号段，再核对用户清单，选择尚未使用的编号。下表用虚构用户名演示编号规则，示例 UID 可能已被占用。
+
+用户组的 GID 从 `20000` 递增，末位是组号。用户 UID 的范围是 `10000` 到 `19999`，从左数第二位是组号。每位用户还有一个同名私有组，其 GID 与用户 UID 相同。
+
+| 用户组 | 用户组 GID | UID 号段 | 示例用户名 | 示例 UID 与私有组 GID |
+| --- | ---: | --- | --- | ---: |
+| EPIC-RL | 20000 | 10000–10999 | `visitor` | 10901 |
+| CGCL | 20001 | 11000–11999 | `example01` | 11001 |
+| MLLMs | 20002 | 12000–12999 | `example02` | 12001 |
+| CV3D | 20003 | 13000–13999 | `example03` | 13001 |
+| nue | 20004 | 14000–14999 | `example04` | 14001 |

@@ -1,18 +1,22 @@
 ---
 layout: default
-title: Other
-nav_order: 7
+title: 附录
+nav_order: 9
 has_children: true
+has_toc: false
 ---
 
-# Other
+<a id="other"></a>
 
-这里保存不属于用户、管理员或开发者日常说明，但对一次部署、手工准备软件和追溯
-历史决策仍有价值的操作记录。它们不应因为文档重组而被删除。
+# 附录
 
-- [实验室部署操作](01-lab-deployment.md)：按依赖顺序完成一次可用部署。
-- [手工软件准备](02-manual-software-bootstrap.md)：Ansible 不负责安装的软件与运行时。
-- [开发记录索引](03-development-records.md)：已删除旧文档的内容去向和 Git 取回方法。
+遇到陌生术语、接手一次维护，或沿着旧链接找资料时，可以从这里开始。
 
-本章采用实验室标准：完成一次真实调用即可验收。服务中断先通知使用者，恢复后由
-管理员人工确认；不为低频、肉眼可判断的场景增加自动恢复或重复断言。
+| 需要什么 | 查阅 |
+| --- | --- |
+| 读懂 OOD 页面、权限名称和 Slurm 输出 | [术语与命令速查](reference.md) |
+| 安排维护窗口，分阶段检查、部署和验收 | [实验室部署操作](01-lab-deployment.md) |
+| 判断运行剧本前还缺哪些软件 | [手工软件准备](02-manual-software-bootstrap.md) |
+| 查找已迁移的旧文档、原始设计和历史版本 | [开发记录索引](03-development-records.md) |
+
+排查正在发生的问题时，先从[故障排查](../troubleshooting/index.md)查当前现象。历史记录里的地址、版本和授权规则只代表记录当时的环境。

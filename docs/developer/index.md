@@ -1,24 +1,29 @@
 ---
 layout: default
-title: 开发者文档
-nav_order: 5
+title: 开发者指南
+nav_order: 7
 has_children: true
+has_toc: false
 ---
 
-# 开发者与超级管理员文档
+<a id="开发者与超级管理员文档"></a>
 
-这里面向维护 Ansible、OOD 应用、监控配置和站点策略的开发者。管理员请从[管理员文档](../admin/index.md)开始。
+# 开发者指南
 
-1. [仓库与变更规则](01-repository.md)
-2. [Ansible 架构](02-ansible.md)
-3. [IAPP 开发](03-apps.md)
-4. [文档维护](04-documentation.md)
-5. [系统运维](05-operations.md)：服务、日志、节点、监控、配额和 BMC。
-6. [超级管理员操作](06-superadmin.md)
-7. [新增节点 Checklist](07-add-node-checklist.md)：计算节点从准备、声明到验收和交接的操作清单。
-8. [计算节点环境安装](08-compute-node-environment.md)：Ubuntu GPU 计算节点在 Ansible 前的网络、Slurm、MUNGE、Docker 和 exporter 环境准备。
-9. [A100 节点基线与资源边界](09-a100-node-baseline.md)：A100 的磁盘、配额、GPU 登录隔离和 Docker 权限边界。
-10. [共享存储设计与部署](10-shared-storage.md)：规划中的 `/data` NFSv4 路径、上线顺序和故障边界。
-11. [网络与静态地址规划](11-network-address-plan.md)：物理拓扑、外网出口、DHCP 固定租约、动态地址池和预留范围。
+想给 JupyterLab 增加一个选项，先看表单和提交模板。想让某位同学可以选到另一台机器，先查他的 Slurm 授权。两种需求都从同一个下拉框开始，落到的地方却不同。
 
-推荐阅读顺序是先看 source of truth 和发布流程，再看具体 role 或应用。已知错误统一查看[故障手册](../troubleshooting/index.md#developer-troubleshooting)。运行行为以 `ansible/` 和 `apps/` 为准，设计决策记录位于 `docs/superpowers/specs/`。
+| 想改什么 | 从哪里读起 |
+| --- | --- |
+| 找配置、确定变更范围、准备评审 | [仓库与变更规则](01-repository.md) |
+| 调整服务配置、用户同步范围或部署先后顺序 | [Ansible 架构](02-ansible.md) |
+| 开发交互应用，排查表单选项与作业参数不一致 | [IAPP 开发](03-apps.md) |
+| 增补教程、修正链接或修改主题 | [文档维护](04-documentation.md) |
+
+**已经定位到具体用户或线上故障？** 账户授权走[管理员指南](../admin/index.md)，服务维护、清单迁移和接入新节点走[系统运维](operations.md)。排查时从[故障现象](../troubleshooting/index.md#developer-troubleshooting)开始。
+
+## 从改动到验证
+
+1. 找到生成当前行为的源文件。控制节点上的配置往往由模板生成，直接编辑的内容可能在下次部署时被覆盖。
+2. 看清谁会受到影响。例如，改一个应用的提交模板和更新所有用户的分区菜单，对应不同的验证范围。
+3. 在本地验证可独立检查的部分。把需要超级管理员在目标机器上验证的步骤写入变更说明。
+4. 发布后，从用户日常使用的入口复现原来的问题，确认修复效果，并检查相关的权限边界。

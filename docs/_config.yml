@@ -1,5 +1,6 @@
 title: EPIC 集群文档
 description: EPIC Slurm Cluster 使用与维护文档
+lang: zh-CN
 url: https://epic-hust.github.io
 baseurl: /EPIC-Slurm-Cluster
 
@@ -9,7 +10,10 @@ plugins:
 
 color_scheme: light
 search_enabled: true
+search:
+  tokenizer_separator: '/[\s\-/，。；：、（）【】“”「」？！]+/'
 nav_enabled: true
+enable_copy_code_button: true
 
 aux_links:
   GitHub 仓库:

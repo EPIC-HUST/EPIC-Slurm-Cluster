@@ -1,0 +1,14 @@
+<link rel="icon" type="image/png" href="{{ '/assets/img/peppa-favicon.png' | relative_url }}">
+<script src="{{ '/assets/js/epic-theme.js' | relative_url }}"></script>
+<style>
+  .site-title::before { background-image: url("{{ '/assets/img/peppa-favicon.png' | relative_url }}"); }
+  {% unless content contains 'peppa-float' or content contains 'peppa-banner' %}
+    {% assign section = page.path | split: '/' | first %}
+    {% assign sections = 'user,admin,developer,troubleshooting,other' | split: ',' %}
+    {% unless sections contains section %}{% assign section = 'other' %}{% endunless %}
+    .main-content main > h1:first-of-type {
+      --sticker: url("{{ '/assets/img/peppa-' | append: section | append: '.png' | relative_url }}");
+      --sticker-size: clamp(4.5rem, 9vw, 7rem);
+    }
+  {% endunless %}
+</style>

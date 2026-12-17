@@ -1,0 +1,300 @@
+// Just the Docs imports this once per scheme. Keep its native syntax palettes.
+$night: $color-scheme == dark;
+$ink: if($night, #f5e8f0, #43303c);
+$plum: if($night, #ffcee6, #8c0f55);
+$pink: if($night, #ff98ca, #b61969);
+$paper: if($night, #27212e, #fff);
+$cream: if($night, #1e1925, #fff4f9);
+$blush: if($night, #462c42, #ffe4f0);
+$line: if($night, #64415a, #ffc9e0);
+$accent: #e8579b;
+$shadow: 0 6px 20px rgba(#961150, .09);
+
+body {
+  color: $ink;
+  background-color: $cream;
+  background-image: radial-gradient(rgba(#ff8cbc, .15) 3px, transparent 3.5px),
+    radial-gradient(rgba(#54b7ff, .12) 2px, transparent 2.5px);
+  background-position: 0 0, 18px 18px;
+  background-size: 36px 36px;
+}
+
+a, .main-content .anchor-heading svg, .search-label .search-icon { color: $pink; }
+a:not([class]) {
+  text-decoration-color: rgba($pink, .4);
+  text-underline-offset: .2em;
+  &:hover { text-decoration-color: currentColor; }
+}
+:focus-visible { outline: 2px solid $pink; }
+
+.side-bar {
+  background: linear-gradient($blush, $paper 26rem);
+  border-color: $line;
+}
+
+.site-header {
+  min-height: 4.75rem;
+  max-height: none;
+  background: linear-gradient(115deg, #ff98c4, #da347f 45%, #b91966);
+  border-bottom: 6px solid #8fd07e;
+  box-shadow: $shadow;
+
+  .site-title {
+    gap: .45rem;
+    padding: .6rem .65rem;
+    color: white;
+    font-size: 1.18rem !important;
+    font-weight: 800;
+    text-shadow: 0 2px 3px rgba(#7c0a44, .42);
+    &:hover { background: rgba(white, .1); }
+    &::before {
+      content: "";
+      width: 2.7rem;
+      height: 2.7rem;
+      flex-shrink: 0;
+      background-color: white;
+      background-position: center;
+      background-size: cover;
+      border: 3px solid white;
+      border-radius: 50%;
+      box-shadow: 0 3px 8px rgba(#7c0a44, .25);
+    }
+    &::after { content: "🎀"; transform: rotate(12deg); }
+  }
+  .site-button .icon { color: white; }
+  .site-button:hover { background: rgba(white, .14); }
+}
+
+.site-nav {
+  padding: 1rem .75rem;
+
+  .nav-list .nav-list-item > .nav-list-link {
+    color: $ink;
+    padding-left: .85rem;
+    font-size: .94rem;
+    border-radius: .8rem;
+    &:hover { background: $blush; color: $pink; }
+    &.active {
+      background: $blush;
+      color: $plum;
+      box-shadow: inset 4px 0 $accent;
+    }
+  }
+  > .nav-list > li > a { font-weight: 650; }
+  .nav-list .nav-list-item > .nav-list-expander {
+    color: $pink;
+    &:hover { background: rgba($accent, .14); border-radius: 50%; }
+  }
+}
+
+.side-bar + .main .main-header,
+.side-bar + .main .main-header.nav-open {
+  display: flex;
+  align-items: center;
+  background-color: $paper;
+  border-color: $line;
+}
+.search { min-width: 0; }
+.search-input { background-color: $paper; color: $ink; }
+.search-input::placeholder { color: mix($ink, $paper, 70%); opacity: 1; }
+.aux-nav .site-button {
+  white-space: nowrap;
+  color: $pink;
+  font-size: .9rem;
+  font-weight: 600;
+  &:hover { background: $blush; }
+}
+#epic-theme {
+  flex: 0 0 2.6rem;
+  height: 2.6rem;
+  color: $pink;
+  background: $blush;
+  border-radius: 50%;
+  cursor: pointer;
+  svg { vertical-align: middle; }
+  &[aria-pressed="true"] .moon, &[aria-pressed="false"] .sun { display: none; }
+  &:hover { box-shadow: inset 0 0 0 2px $accent; }
+}
+.breadcrumb-nav-list-item { font-size: .9rem !important; }
+
+.epic-signature {
+  display: block;
+  text-align: center;
+  font-size: .8rem;
+  letter-spacing: .04em;
+  color: mix($ink, $paper, 75%);
+  em { font: italic bold .96rem Georgia, serif; color: $pink; }
+}
+
+.main-content {
+  background: $paper;
+  border: 2px solid $line;
+  border-radius: 1.5rem;
+  box-shadow: $shadow;
+  padding: clamp(1.25rem, 3vw, 2.6rem);
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+
+  h1, h2, h3, h4 {
+    color: $pink;
+    line-height: 1.4;
+    font-weight: 700;
+    margin-bottom: .65em;
+  }
+  h1 {
+    color: $plum;
+    font-size: clamp(1.6rem, 3.2vw, 2.4rem) !important;
+    font-weight: 800;
+    border-bottom: 4px solid;
+    border-image: linear-gradient(90deg, $accent, #ffa4cb, #65bdff) 1;
+    padding-bottom: .35em;
+    &:first-of-type { margin-top: 0; }
+  }
+  // Reserve space for the section sticker unless the page supplies its own.
+  main > h1:first-of-type {
+    min-height: var(--sticker-size, 0px);
+    padding-right: var(--sticker-size, 0px);
+    align-content: center;
+    text-wrap: balance;
+    &::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: var(--sticker-size, 0px);
+      height: var(--sticker-size, 0px);
+      background: var(--sticker, none) center top no-repeat;
+      background-size: contain;
+      transform: translateY(-.2em);
+      pointer-events: none;
+    }
+  }
+  h2 {
+    clear: both;
+    font-size: clamp(1.3rem, 2.2vw, 1.65rem) !important;
+    border-bottom: 3px dashed $line;
+    padding-bottom: .25em;
+  }
+  h3 { font-size: 1.23rem !important; }
+  h4 { font-size: 1.1rem !important; text-transform: none; letter-spacing: normal; }
+  strong { color: $plum; }
+  li { margin: .4em 0; }
+  ol > li::before, ul > li::before { color: $pink; font-weight: 700; }
+  hr { background: $line; }
+
+  .table-wrapper {
+    border: 1px solid $line;
+    border-radius: .9rem;
+    box-shadow: none;
+  }
+  th, td {
+    background: $paper;
+    border-color: $line;
+    font-size: .96rem !important;
+    overflow-wrap: break-word;
+  }
+  thead th { background: $blush; color: $plum; }
+  tr:nth-child(even) td { background: $cream; }
+  tr:hover td { background: $blush; }
+
+  code { font-size: .9em; line-height: 1.6; }
+  :not(pre) > code {
+    color: $plum;
+    background: $blush;
+    padding: .12em .35em;
+    border: none;
+    border-radius: .4rem;
+  }
+  div.highlighter-rouge, div.highlighter-rouge div.highlight {
+    background: $cream;
+    border-color: $line;
+    border-radius: .9rem;
+  }
+  div.highlighter-rouge div.highlight { padding: 1rem 2.75rem 1rem 1rem; }
+  pre.highlight { background: transparent; }
+}
+
+// Callouts accept either a Markdown blockquote or a standalone element.
+.main-content {
+  blockquote, .pg-tip, .pg-note, .pg-warn, .pg-danger, .pg-card {
+    margin: 1em 0;
+    padding: .9rem 1.1rem;
+    border-radius: .85rem;
+    background: $cream;
+    border-left: 5px solid $accent;
+    > :first-child { margin-top: 0; }
+    > :last-child { margin-bottom: 0; }
+  }
+  $tones: (tip: #27b689, note: #469deb, warn: #f8ab24, danger: #ed495f);
+  @each $type, $tone in $tones {
+    .pg-#{$type} {
+      border-color: $tone;
+      background: mix($tone, $paper, 12%);
+    }
+  }
+  .pg-card { border: 2px solid $line; }
+}
+
+.peppa-float {
+  float: right;
+  width: 24%;
+  max-width: 10rem;
+  margin: 0 0 .75rem 1.25rem;
+}
+
+.peppa-banner {
+  display: grid;
+  grid-template-columns: 1fr 42%;
+  align-items: center;
+  gap: 1rem;
+  img { width: 100%; aspect-ratio: 648 / 550; }
+}
+.epic-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6rem;
+  a:not([class]) {
+    color: $plum;
+    text-decoration: none;
+    font-size: .96rem;
+    font-weight: 650;
+    padding: .5rem 1rem;
+    background: $blush;
+    border-radius: 2rem;
+    &:first-child { background: $pink; color: $paper; }
+    &:hover { box-shadow: $shadow; text-decoration: underline; }
+  }
+}
+.epic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 1rem;
+  a:not([class]) {
+    padding: 1rem 1.15rem;
+    background: linear-gradient(130deg, $cream, $paper);
+    border: 1px solid $line;
+    border-radius: 1rem;
+    color: $ink;
+    text-decoration: none;
+    &:hover, &:focus-visible { border-color: $accent; box-shadow: $shadow; }
+    strong { display: block; font-size: 1.1rem; }
+    span { display: block; font-size: .95rem; margin-top: .3rem; }
+  }
+}
+
+@media (max-width: 62rem) {
+  .peppa-banner { grid-template-columns: 1fr; }
+  .peppa-banner img { max-width: 20rem; justify-self: center; }
+}
+@media (max-width: 35rem) {
+  .main-content-wrap { padding: .85rem .55rem; }
+  .main-content { font-size: 1rem; }
+  .site-header .site-title { font-size: 1.1rem !important; }
+  .aux-nav .site-button { padding: .75rem; font-size: .8rem; }
+  .epic-actions { gap: .35rem; }
+  .epic-actions a:not([class]) { padding: .5rem .65rem; font-size: .9rem; }
+  .epic-grid { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}

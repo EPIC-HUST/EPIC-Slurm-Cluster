@@ -1,95 +1,113 @@
 ---
 layout: default
 title: GPU 共享与 CPU 分配
-parent: 用户文档
-nav_order: 4
+parent: 用户指南
+nav_order: 9
 ---
 
 # GPU 共享与 CPU 分配
 
-集群支持将 GPU 划分为逻辑份额（GPU shard）。CPU 超分已关闭，Slurm 按 CPU core 分配资源，同一个 core 不会同时分配给多个作业。
+<img class="peppa-float" src="{{ '/assets/img/peppa-developer.png' | relative_url }}" alt="乔治">
+
+只想跑几步，看看模型能不能正常推理？可以先申请一份 **Shared GPU** 和 1–2 个 CPU 核。要跑一整晚的训练，或是比较两版代码的速度，建议申请完整 GPU。程序只用 CPU 时，记得选 **No GPU**。
+
+<a id="什么时候使用"></a>
+
+## 选择建议
+
+| 你要做的事 | OOD 表单 | Slurm 脚本 |
+| --- | --- | --- |
+| 只用 CPU 处理数据 | No GPU | 省略 GPU 申请行 |
+| 调试、小模型推理、用 GPU 做少量预处理 | Shared GPU，先试最小份额 | `#SBATCH --gres=shard:1` |
+| 长时间训练、需要大显存或稳定吞吐 | 1 full GPU | `#SBATCH --gres=gpu:1` |
+| 在 A100 节点上运行双卡训练 | 2 full GPUs | `#SBATCH --gres=gpu:2` |
 
 ## Shared GPU
 
-### 什么是Shared GPU
+<a id="什么是shared-gpu"></a>
 
-Shared GPU 指的是把一张物理 GPU 划分成多个逻辑份额，让多个作业在同一
-张卡上同时运行，但每个作业只使用其中一部分 GPU 资源。它和完整 GPU
-的区别在于：完整 GPU 是一整张卡独占给单个作业，而 Shared GPU 是按 shard
-进行切分，允许更灵活地混合多任务并发使用同一张卡。同一块GPU不会被同时分配给Shared与Full作业。
-
-### 什么时候使用
-
-如果程序只需要较小的 GPU 计算能力，可以申请 Shared GPU，而不是独占一整张
-GPU。例如小规模推理、调试、数据预处理或短时间实验通常适合共享 GPU。
-
-Shared GPU 是 Slurm 管理的逻辑 GPU 份额。一个 shard 只会分配给一个作业，
-不会与另一个作业重复分配同一份 shard；但同一张物理 GPU 上的其他 shard
-可能同时被其他作业使用。因此，<span style="color:red">共享 GPU 的计算吞吐和可用显存可能受到同卡其他作业影响</span>。需要稳定性能、较大显存或长时间训练时，应申请完整 GPU。
+Slurm 把一张物理 GPU 分成若干个调度份额，每份叫一个 **shard**。同样申请 `shard:1`，在 A100 上占四份中的一份，在 RTX 4070 上占两份中的一份。
 
 ### 可用规格
 
-| 分区 | 每张物理 GPU 的份额 | 可申请的 Shared GPU |
-| --- | ---: | --- |
-| A100 | 4 份 | `shard:1`、`shard:2`、`shard:3` |
-| RTX 4070 | 2 份 | `shard:1` |
+| 分区 | 每张卡的份额数 | OOD 的 Shared GPU 选项 | 脚本中对应的申请值 |
+| --- | ---: | --- | --- |
+| A100 | 4 | 1/4、2/4、3/4 | `shard:1`、`shard:2`、`shard:3` |
+| RTX 4070 | 2 | 1/2 | `shard:1` |
 
-表单中的 **Shared GPU (1/4)** 表示 A100 的四分之一份额，**Shared GPU
-(1/2)** 表示半张 RTX 4070。
+要用多张完整 GPU，请选 A100 节点。当前每台 RTX 4070 节点只有一张卡。
+
+**份额能保证多少显存？** Slurm 不会把同一份 shard 分给两个作业，但其他作业可以用这张卡上的剩余份额。选择 **Shared GPU (1/4)** 并不保证能用到四分之一的显存或算力。可用显存和计算速度都会随同卡作业变化。申请完整 GPU 后，Slurm 会把整张卡留给你的作业，不再分出 shard。
+{: .pg-note }
 
 ### 在 OOD 中申请
 
-在 Jupyter、Code Server、Script、TTYD 等 IAPP的提交表单中：
+以在 A100 上调试为例，打开 JupyterLab、Code Server、Shell 或 Script 的提交表单。
 
-1. 选择目标分区（A100 或 RTX 4070）。
-2. 在 **GPU resource** 中选择 **No GPU**、对应比例的 **Shared GPU**，
-   或一个或多个完整 GPU。
+1. 在 **Target host** 中选择有权使用的 A100 节点。切换节点后，表单会更新可选的 GPU 规格。
+2. 在 **GPU resource** 中选 **Shared GPU (1/4)**，在 **CPU cores** 中填 `2`。Script 的这两项叫 **GPU resource per task** 和 **CPU cores per task**，填的是每个任务的用量。
+3. 填好时长等其余参数后提交。表单会生成 GPU 申请参数，请勿在 **Additional sbatch arguments** 里重复填写 `--gres`、`--gpus` 或 `-G`。
 
 ### 在 Slurm 脚本中申请
 
-完整 GPU 和 Shared GPU 使用不同的 GRES 名称，二者不能同时写入同一个作业：
+下面这个短作业申请一份 A100 和两个 CPU 核，只打印作业信息，最多运行五分钟。你只需要目标节点的 Slurm 提交权限，全程无需 SSH 直连计算节点。
+
+把下面的脚本保存为 `gpu-check.sh`，用 OOD 文件管理器上传到控制节点的个人主目录（`$HOME`）。也可以直接在[控制节点终端](07-cmd-access.md)里用编辑器创建 `~/gpu-check.sh`。
 
 ```bash
-# 一张完整 GPU
-#SBATCH --gres=gpu:1
+#!/usr/bin/env bash
+#SBATCH --partition=epic-cluster-compute-a100-01
+#SBATCH --cpus-per-task=2
+#SBATCH --gres=shard:1
+#SBATCH --time=00:05:00
+#SBATCH --output=gpu-check-%j.out
 
-# 或一个 GPU shard（二选一，不能同时使用）
-# #SBATCH --gres=shard:1
+echo "Job $SLURM_JOB_ID on $(hostname)"
+echo "CPU cores per task: $SLURM_CPUS_PER_TASK"
+nvidia-smi -L
 ```
 
-运行时可以使用 `nvidia-smi -L` 检查作业内可见的 GPU。程序是否支持在共享
-GPU 上运行，仍取决于程序自身的显存和计算资源需求。
+要换成完整 GPU，把 `#SBATCH --gres=shard:1` 改为 `#SBATCH --gres=gpu:1`。同一个作业只能选一种。要在 RTX 4070 上试跑，请把分区改成已获授权的节点名，例如 `epic-cluster-compute-rtx4070-01`。
+
+控制节点和计算节点各有自己的 `/home`。Slurm 会把提交的脚本送到计算节点执行，但不会自动把日志带回控制节点。所以这次在个人的 [OOD 共享目录](05-storage.md#ood-files)下建一个小目录，用 `--chdir` 指定它作为作业的工作目录。请在控制节点终端运行以下命令。
+
+```bash
+work="/srv/epic/ood/users/$USER/ondemand/data/sys/gpu-check"
+mkdir -p "$work" && sbatch --chdir="$work" "$HOME/gpu-check.sh"
+```
+
+### 检查分配结果
+
+记下 `sbatch` 返回的作业号。等作业结束后，在控制节点终端查看共享目录中的日志和 Slurm 记录。请把下面的 `12345` 换成自己的作业号。
+
+```bash
+job=12345
+cat "/srv/epic/ood/users/$USER/ondemand/data/sys/gpu-check/gpu-check-$job.out"
+sacct -j "$job" --format=JobID,State,Elapsed,AllocTRES%80
+```
+
+日志会显示运行节点、每个任务的 CPU 核数和作业内可见的 GPU。即使只申请一份 shard，`nvidia-smi -L` 也会列出物理卡。要分清共享还是独占，请看作业记录的 `AllocTRES`，核对分到的是 `gres/shard` 还是 `gres/gpu`。
+
+接着用实际程序跑一小批数据，看看显存峰值、耗时和吞吐量。遇到显存不足时，可以先减小批量（batch size）。如果每次测速的结果相差很大，或程序需要大量显存，改用完整 GPU 再测一次。
 
 ## CPU 分配
 
-所有分区关闭 CPU 超分。多个作业仍可以在同一节点并行，但使用各自分配的 CPU
-core；GPU shard 的共享方式不受影响。
+所有分区都关闭了 CPU 超分。同一计算节点可以同时运行多个 Slurm 作业，每个 CPU 核同一时间只分给一个作业。即使两个作业共享 GPU，它们也各用各的 CPU 核。这条规则只适用于 Slurm 作业，普通 SSH 进程仍可能影响整机性能。
 
-OOD 表单只需填写 **CPU cores**，不再提供 CPU 超分开关。轻量 debug 可以申请
-1–2 个 CPU，计算任务按实际并行度申请；资源不足时等待调度。
-
-Slurm 脚本只需声明所需 CPU 数量，不要添加 `--oversubscribe`：
+OOD 表单没有 CPU 超分开关，按程序实际能用上的并行度填写 **CPU cores** 即可。使用脚本时，如果每个任务需要 4 个 CPU 核，加上这一行。
 
 ```bash
 #SBATCH --cpus-per-task=4
 ```
 
-旧脚本应删除 `#SBATCH --oversubscribe`。不要用作业级
-`scontrol update ... OverSubscribe=NO` 代替删除选项；在当前控制器版本中，
-显式设置该值会要求空闲节点，与默认的 `OverSubscribe=OK` 不同。
-修改脚本不会更新已经提交的作业。
+旧脚本请删除 `#SBATCH --oversubscribe`。当前控制器上，默认的作业属性 `OverSubscribe=OK` 仍受分区策略约束。用 `scontrol update` 把作业改成 `OverSubscribe=NO` 会额外要求整个节点空闲，可能让你等得更久。修改脚本只影响下一次提交。
+{: .pg-warn }
 
-这里的独立分配针对 Slurm 作业，不代表对普通 SSH 进程或整机性能作出保证。
+## 遇到问题时
 
-## 选择建议
-
-| 需求 | 建议 |
+| 现象 | 先检查什么 |
 | --- | --- |
-| 小模型推理或调试，GPU 需求较低 | Shared GPU；按调试需要申请少量 CPU |
-| 长时间训练或需要稳定吞吐 | 完整 GPU；按实际并行度申请 CPU |
-| 只做 CPU 计算 | 不申请 GPU；按实际并行度申请 CPU |
-| 需要整张 GPU 的显存或稳定性能 | 使用 `gpu:1`，不要使用 shard |
-
-无论选择哪种资源，都应先提交一个短测试任务，确认显存、运行时间和程序
-吞吐符合预期，再提交正式实验。资源申请越准确，通常越容易排队，也更方便
-其他用户共享集群。
+| **Target host** 里找不到目标节点 | 表单只列出已获 Slurm 授权的节点。请管理员核对该节点的提交权限。 |
+| 表单提示 `Set GPU resources with the GPU resource field.` | 删除附加参数里的 GPU 选项，回到表单重新选择 GPU。 |
+| 作业一直处于 `PENDING` | 用 `squeue -u "$USER"` 查看等待原因。即使有空闲 GPU，也可能还缺 CPU 核。详见[排队与优先级](03-queue.md)。 |
+| 作业里看不到 GPU | 核对是否选了 **No GPU**，再检查 `AllocTRES`。请在计算作业里运行 `nvidia-smi -L`，控制节点终端看不到作业分到的卡。 |
