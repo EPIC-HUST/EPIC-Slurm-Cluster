@@ -234,10 +234,26 @@ class Policy:
         self.superadmins = set(admins["epic_superadministrators"]) | {"root", "administrator"}
         self.protected = set(admins["epic_superadministrators"] + admins["epic_operators"])
 
+    def role(self, name):
+        """Resolve the configured role, giving superadministrators precedence."""
+        if name in self.superadmins:
+            return "epic-superadmins"
+        if name in self.protected:
+            return "epic-operators"
+        return "user"
+
+    def can_modify(self, actor, name, action):
+        """Limit changes to administrator records to resource edits by a superadmin."""
+        if name in ("root", "administrator"):
+            return False
+        return name not in self.protected or (action == "edit" and actor in self.superadmins)
+
     def validate(self, data):
         """Keep the deployment input restricted to known, typed user fields."""
         require(data["schema"] == 1 and type(data["revision"]) is int, "unknown registry schema")
         groups = by_name(data["access_groups"])
+        require(groups.keys().isdisjoint({"epic-operators", "epic-superadmins"}),
+                "administrator groups belong in administrators.yml")
         users = by_name(data["cluster_users"])
         require(users and groups and self.protected <= users.keys(), "missing users, groups or admins")
         require(len({g["gid"] for g in groups.values()}) == len(groups), "duplicate group GID")
@@ -363,8 +379,8 @@ def edit(args, data, policy, day):
     """Change one record. Each access argument replaces one host's grants."""
     users = by_name(data["cluster_users"])
     name = args.name
-    require(name not in policy.protected or os.environ.get("SUDO_USER", "root")
-            in policy.superadmins, "administrator identities are protected")
+    require(policy.can_modify(os.environ.get("SUDO_USER", "root"), name, args.command),
+            "administrator identities are protected")
     if args.command == "add":
         require(name not in users, f"{name} already exists")
         user = dict(name=name, uid=args.uid, gid=args.uid, home=f"/home/{name}",
@@ -567,7 +583,7 @@ def parser():
         "show": ("查看单个用户", "显示已保存的授权和当前状态，不修改清单。", "visitor"),
         "add": ("创建普通用户记录", "默认永久有效，未列出的计算节点不授权。",
                 "visitor --uid 10901 --account epic-rl --groups EPIC-RL --valid-days 90"),
-        "edit": ("修改用户授权或组织", "未指定的字段和主机保持原值。",
+        "edit": ("修改用户授权或组织", "未指定的字段和主机保持原值。仅超级管理员可编辑管理员的资源权限，任免由 administrators.yml 管理。",
                  "visitor --access epic-cluster-compute-rtx4070-01=ssh,slurm"),
         "disable": ("人工停用账户", "部署后撤销登录和分区权限，保留数据和 UID。不能停用管理员。活动作业可能阻止撤销。", "visitor"),
         "enable": ("恢复人工停用的账户", "不会延长有效期。恢复后需另行设置 OOD 密码。", "visitor"),
@@ -578,7 +594,7 @@ def parser():
             effects += " 仅保存清单，检查并执行 apply 后生效。"
         sub = command(action, summary, effects, example)
         if action != "show":
-            sub.add_argument("--revision", type=int, help="仅在清单版本未变化时保存，限普通用户")
+            sub.add_argument("--revision", type=int, help="仅在清单版本未变化时保存")
         sub.add_argument("name", help="Linux 用户名")
         if action in ("add", "renew"):
             validity = sub.add_mutually_exclusive_group(required=action == "renew")
@@ -724,8 +740,6 @@ def run(args, root, ansible):
                 deploy(root, ansible, data, work, action == "check" or (automatic and args.check))
         else:
             if pinned_edit:
-                # The non-interactive sudo rule must not allow editing administrators.
-                require(args.name not in policy.protected, "administrator identities are protected")
                 require(args.revision == data["revision"], "revision changed; reload before editing")
             before = copy.deepcopy(users.get(args.name))
             edit(args, data, policy, day)

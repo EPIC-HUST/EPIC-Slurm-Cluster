@@ -37,7 +37,7 @@ nav_order: 6
 
 应用源码位于 `apps/epic_users/`。它通过 OOD Passenger 以当前登录用户的 Linux 身份运行，使用控制节点的系统 Python 和 PyYAML。无需计算节点、Slurm 作业、数据库或额外监听端口。
 
-完整的 `administrators.yml` 包含这个应用。若控制节点已安装 OOD 和 `epic-user`，两组管理员、ACL 和 YAML 清单均已就绪，可在更新部署仓库后只发布页面及配套 sudoers 规则。
+完整的 `administrators.yml` 包含这个应用。若控制节点已安装 OOD 和 `epic-user`，两组管理员、ACL 和 YAML 清单均已就绪，可在更新部署仓库后发布页面、配套 sudoers 规则和首页入口。
 
 ```bash
 cd /srv/epic/repos/EPIC-Slurm-Cluster/ansible
@@ -45,9 +45,19 @@ sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-playbook pl
 sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-playbook playbooks/administrators.yml --tags epic_user_ui
 ```
 
-页面位于 `/pun/sys/epic_users/`。应用目录由 root 管理，通过所属组和 ACL 对两类管理员开放。应用还检查当前进程的有效身份、实时组成员和仓库中的管理员名单。新增或撤销组成员后需重启对应用户的 OOD Web Server，刷新组权限。应用更新只标记自身的 Passenger 重启文件。
+如果已经能打开 `/pun/sys/epic_users/`，只缺首页入口，在上述目录中运行以下命令即可。该标签会从仓库模板重新生成已有的 `/etc/ood/config/ondemand.d/epic.yml`，不会重新安装应用、修改 sudoers 或重启所有人的 Web Server。
 
-页面按管理员的只读权限读取 YAML、历史和仓库策略，通过 `sudo -n /usr/local/sbin/epic-user` 保存。为避免网页索要 sudo 密码，超级管理员新增的免密范围仅含带 `--revision` 的 `add`、`edit`、`renew`、`disable`、`enable`。该授权也适用于终端。CLI 在锁内校验版本并拒绝这些命令修改管理员。原业务管理员规则保持不变。请用 `sudo -l -U <用户名>` 核对本机其他 sudoers 规则。
+```bash
+sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-playbook playbooks/administrators.yml --tags epic_user_dashboard
+```
+
+刷新 OOD 首页，在「Pinned Apps」中查找「用户管理」。若仍未显示，用「Help → Restart Web Server」重启自己的 Web Server 后再检查。全新站点首次运行 `ood.yml` 时生成首页配置。
+
+应用目录由 root 管理，通过所属组和 ACL 对两类管理员开放。应用还检查当前进程的有效身份、实时组成员和仓库中的管理员名单。新增或撤销组成员后需重启对应用户的 OOD Web Server，刷新组权限。应用更新只标记自身的 Passenger 重启文件。
+
+页面按管理员的只读权限读取 YAML、历史和仓库策略，通过 `sudo -n /usr/local/sbin/epic-user` 保存。超级管理员的免密范围仅含带 `--revision` 的 `add`、`edit`、`renew`、`disable`、`enable`。该授权也适用于终端。CLI 在锁内校验版本，并依据 sudo 调用者和管理员配置检查权限。请用 `sudo -l -U <用户名>` 核对本机其他 sudoers 规则。
+
+对管理员账户，仅允许超级管理员使用 `edit` 修改受管用户组、记账账户及计算节点授权。网页与终端遵循同一规则。`epic-operators` 和 `epic-superadmins` 不能加入清单中的 `access_groups`。任免仍须更新管理员配置并运行完整的管理员剧本。调整资源权限时照常通过 `epic-user plan`、`check`、`apply` 部署。
 
 测试时用两类管理员分别检查页面，用普通账户确认无法访问。用同一测试用户打开两个窗口，在一个窗口保存后尝试从旧窗口提交，确认旧版本被拒绝。检查「待部署」和 `sudo epic-user plan`，确认测试修改仅保存在清单中。正式执行 `apply` 前先恢复不需要的测试变更。
 

@@ -404,7 +404,7 @@ class RegistryTests(unittest.TestCase):
         access = {self.a: ["ssh"], self.b: ["slurm"], self.c: []}
         body = dict(action="add", name="visitor", uid=10999, account="epic-rl",
                     groups=["EPIC-RL", "CGCL"], validity=90, access=access, revision=1)
-        self.cli(*ui.command(body, self.policy, data))
+        self.cli(*ui.command(body, self.policy, data, actor="operator"))
         created = json.loads(self.cli("show", "visitor"))
         self.assertEqual(created["groups"], body["groups"])
         self.assertEqual(created["access"], {self.a: ["ssh"], self.b: ["slurm"]})
@@ -416,25 +416,75 @@ class RegistryTests(unittest.TestCase):
             if action == "renew":
                 args.update(validity="permanent")
             with self.subTest(action=action), self.assertRaisesRegex(ValueError, "revision changed"):
-                self.cli(*ui.command(args, self.policy, data))
+                self.cli(*ui.command(args, self.policy, data, actor="operator"))
         overview = ui.overview(self.root, self.policy, "operator", "epic-operators")
         self.assertEqual((overview["revision"], overview["applied"]), (2, 1))
         self.assertEqual(list(overview["changes"]), ["visitor"])
         self.assertEqual(overview["history"][0]["action"], "add")
-        with patch.dict("os.environ", {"SUDO_USER": "administrator"}):
-            with self.assertRaisesRegex(ValueError, "protected"):
-                self.cli("edit", "--revision", "2", sorted(self.policy.protected)[0], "--groups", "")
+
+    def test_admin_resource_edits_keep_roles_in_configuration(self):
+        """Only superadmins may edit resources for either administrator role."""
+        superadmin = sorted(self.policy.protected & self.policy.superadmins)[0]
+        operator = sorted(self.policy.protected - self.policy.superadmins)[0]
+        for actor in (superadmin, operator):
+            view = ui.overview(self.root, self.policy, actor, self.policy.role(actor))
+            users = cli.by_name(view["users"])
+            self.assertEqual(users[superadmin]["role"], "epic-superadmins")
+            self.assertEqual(users[operator]["role"], "epic-operators")
+            self.assertEqual(users["alice"]["role"], "user")
+            self.assertTrue(users["alice"]["can_edit"])
+            for target in (operator, superadmin):
+                self.assertEqual(users[target]["can_edit"], actor == superadmin)
+
+        for target in (operator, superadmin):
+            data = cli.read_yaml(self.root / "registry.yml")
+            body = dict(action="edit", name=target, revision=data["revision"], account="cgcl",
+                        groups=["CGCL"], access={self.a: ["ssh"], self.b: ["slurm"], self.c: []})
+            with self.assertRaises(ValueError):
+                ui.command(body, self.policy, data, actor=operator)
+            for change in (dict(body, role="user"), dict(body, groups=["epic-superadmins"]),
+                           dict(action="disable"), dict(action="enable"),
+                           dict(action="renew", validity=90)):
+                request = dict(change, name=target, revision=data["revision"])
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    ui.command(request, self.policy, data, actor=superadmin)
+            args = ui.command(body, self.policy, data, actor=superadmin)
+            with patch.dict("os.environ", {"SUDO_USER": operator}):
+                with self.assertRaisesRegex(ValueError, "protected"):
+                    self.cli(*args)
+            with patch.dict("os.environ", {"SUDO_USER": superadmin}):
+                self.cli(*args)
+                with self.assertRaisesRegex(ValueError, "revision changed"):
+                    self.cli(*args)
+                with self.assertRaisesRegex(ValueError, "protected"):
+                    self.cli("disable", target)
+            record = cli.by_name(cli.read_yaml(self.root / "registry.yml")["cluster_users"])[target]
+            self.assertEqual(record["groups"], ["CGCL"])
+            self.assertEqual(record["slurm_account"], "cgcl")
+            self.assertEqual(record["access"], {self.a: ["ssh"], self.b: ["slurm"]})
+            self.assertNotIn("role", record)
+            self.assertIsNone(record["expires_at"])
+            self.assertFalse(record["disabled"])
+            self.assertEqual(json.loads(self.cli("history", "--last", "1"))["actor"], superadmin)
+
+    def test_admin_groups_are_not_assignable_resources(self):
+        """Reject accidental use of system administrator groups in the registry."""
+        for group in ("epic-operators", "epic-superadmins"):
+            data = cli.read_yaml(self.root / "registry.yml")
+            data["access_groups"].append(dict(name=group, gid=20002))
+            with self.assertRaisesRegex(ValueError, "administrators.yml"):
+                self.policy.validate(data)
 
     @patch("passenger_wsgi.subprocess.run")
-    def test_web_save_is_limited_to_ordinary_users_and_same_origin(self, process):
-        """No deployment, raw arguments, admin edits or cross-origin writes."""
+    def test_operator_web_save_is_limited_to_ordinary_users_and_same_origin(self, process):
+        """No deployment, raw arguments, operator edits of admins or cross-origin writes."""
         def send(body, site="same-origin"):
             raw = json.dumps(body).encode()
             env = {"wsgi.input": io.BytesIO(raw), "HTTP_X_EPIC_USER": "registry",
                    "HTTP_SEC_FETCH_SITE": site, "CONTENT_TYPE": "application/json",
                    "CONTENT_LENGTH": str(len(raw))}
             with patch.object(cli, "REGISTRY", self.root):
-                return ui.save(env, self.policy)
+                return ui.save(env, self.policy, "operator")
 
         body = dict(action="disable", name="alice", revision=1)
         with self.assertRaises(PermissionError):

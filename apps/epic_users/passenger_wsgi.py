@@ -22,7 +22,7 @@ def administrator(policy):
     current = live.intersection({os.getegid(), *os.getgroups()})
     if user.pw_uid == 0 or user.pw_name not in policy.protected:
         raise PermissionError
-    role = "epic-superadmins" if user.pw_name in policy.superadmins else "epic-operators"
+    role = policy.role(user.pw_name)
     if grp.getgrnam(role).gr_gid not in current:
         raise PermissionError
     return user.pw_name, role
@@ -37,7 +37,9 @@ def overview(root, policy, actor, role):
     if applied:
         policy.validate(applied)
     day = cli.today()
-    users = [dict(u, status=cli.status(u, day), protected=u["name"] in policy.protected)
+    users = [dict(u, status=cli.status(u, day), role=policy.role(u["name"]),
+                  protected=u["name"] in policy.protected,
+                  can_edit=policy.can_modify(actor, u["name"], "edit") and not u["disabled"])
              for u in data["cluster_users"]]
     with (root / "history.jsonl").open(encoding="utf-8") as stream:
         recent = deque(stream, maxlen=100)
@@ -53,7 +55,7 @@ def overview(root, policy, actor, role):
                        if (root / f"{name}.yml").exists()], history=history)
 
 
-def command(body, policy, data):
+def command(body, policy, data, *, actor):
     """Translate a fixed form schema to one CLI edit. No raw options or shell."""
     require = cli.require
     require(isinstance(body, dict), "无效请求")
@@ -61,7 +63,7 @@ def command(body, policy, data):
     require(action in ("add", "edit", "renew", "disable", "enable"), "不支持此操作")
     require(isinstance(name, str) and re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", name),
             "用户名须以小写字母或下划线开头，最长 32 位")
-    require(name not in policy.protected and name not in ("administrator", "root"), "管理员账户受保护")
+    require(policy.can_modify(actor, name, action), "仅超级管理员可修改管理员的资源权限，管理员身份由配置维护")
     require(type(revision) is int, "缺少清单版本")
     users = cli.by_name(data["cluster_users"])
     require((name not in users) == (action == "add"), "用户名已存在或目标用户不存在")
@@ -98,7 +100,7 @@ def command(body, policy, data):
     return args
 
 
-def save(env, policy):
+def save(env, policy, actor):
     """Reject simple cross-site requests and delegate a revision-pinned edit."""
     if (env.get("HTTP_X_EPIC_USER") != "registry" or
             env.get("HTTP_SEC_FETCH_SITE", "same-origin") != "same-origin" or
@@ -108,7 +110,7 @@ def save(env, policy):
     cli.require(0 < size <= 16384, "请求大小无效")
     body = json.loads(env["wsgi.input"].read(size))
     data = cli.read_yaml(cli.REGISTRY / "registry.yml")
-    args = command(body, policy, data)
+    args = command(body, policy, data, actor=actor)
     if body["revision"] != data["revision"]:
         return "409 Conflict", {"error": "清单已更新，请刷新后重新核对。"}
     result = subprocess.run(["/usr/bin/sudo", "-n", "--", "/usr/local/sbin/epic-user", *args],
@@ -136,7 +138,7 @@ def application(env, start_response):
         if method == "GET" and query == "state":
             payload = overview(cli.REGISTRY, policy, actor, role)
         elif method == "POST" and query == "save":
-            status, payload = save(env, policy)
+            status, payload = save(env, policy, actor)
         elif method == "GET":
             payload = (HERE / "index.html").read_bytes()
         else:

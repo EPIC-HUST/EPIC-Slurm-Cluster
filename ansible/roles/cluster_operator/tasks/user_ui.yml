@@ -74,3 +74,22 @@
     dest: /var/www/ood/apps/sys/epic_users
     state: link
     force: "{{ ansible_check_mode }}"
+
+# Reuse the portal template without triggering a restart of every user's PUN.
+# Fresh sites get this file later, when ood.yml installs the portal.
+- name: Refresh the user manager shortcut on existing EPIC dashboards
+  tags: [epic_user_dashboard]
+  block:
+    - name: Check for an existing EPIC dashboard
+      ansible.builtin.stat:
+        path: "{{ ood_configuration_directory }}/ondemand.d/epic.yml"
+      register: epic_users_dashboard
+
+    - name: Update dashboard configuration for the next dashboard startup
+      ansible.builtin.template:
+        src: "{{ role_path }}/../ood_controller/templates/ondemand.yml.j2"
+        dest: "{{ ood_configuration_directory }}/ondemand.d/epic.yml"
+        owner: root
+        group: root
+        mode: "0644"
+      when: epic_users_dashboard.stat.exists

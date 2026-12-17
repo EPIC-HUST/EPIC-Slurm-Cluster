@@ -69,3 +69,5 @@ ood_dashboard_pinned_apps:
   - sys/myjobs
   - sys/projects
   - sys/files
+  # Installed privately by cluster_operator. OOD filters the catalog by app ACL.
+  - sys/epic_users

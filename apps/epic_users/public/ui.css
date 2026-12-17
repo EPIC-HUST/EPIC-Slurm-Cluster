@@ -56,7 +56,7 @@ h3 { font-size: 15px; margin-bottom: 12px }
 .tabs { height: 55px; gap: 23px; border-bottom: 1px solid var(--line); padding: 0 21px; overflow-x: auto }
 .toolbar { padding: 17px 22px; gap: 12px; flex-wrap: wrap }
 .toolbar select { font-size: 13px }
-.search { position: relative; margin-right: auto; width: min(315px,100%) }
+.search { position: relative; margin-right: auto; width: clamp(200px,21vw,300px) }
 .search input { width: 100%; padding-left: 37px }
 .search svg { position: absolute; left: 12px; top: 10px; color: var(--subtle) }
 .scroll { overflow-x: auto }
@@ -68,6 +68,13 @@ th:first-child, td:first-child { padding-left: 23px }
 th:last-child, td:last-child { padding-right: 23px }
 th.machine, td.machine { text-align: center }
 .person { gap: 11px; font-weight: 600; font-size: 14px }
+.role { display: inline-block; border-radius: 4px; padding: 1px 6px; font-size: 12px; font-weight: 500; line-height: 17px; color: #526075; background: #eef1f5 }
+.person .role { margin-left: 8px }
+.role.epic-operators { color: #185c9a; background: #e2f0ff }
+.role.epic-superadmins { color: #6941a5; background: #f0e8fc }
+.profile .person { min-width: 0; overflow-wrap: anywhere }
+.profile .role { margin: 4px 0 0; display: block; width: fit-content }
+.profile > :last-child { flex-shrink: 0 }
 button.person { background: transparent; border: 0; text-align: left; padding: 0; justify-content: start; height: auto }
 tr[data-name] { cursor: pointer }
 tr[data-name]:hover { background: #f7fbfb }

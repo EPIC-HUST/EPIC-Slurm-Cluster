@@ -46,8 +46,7 @@ help_menu:
     url: "https://github.com/epic-hust/EPIC-Slurm-Cluster/issues/new/choose"
     new_tab: true
 
-# Keep every EPIC-managed application visible on the landing page. The same
-# inventory list also controls publication into the system application catalog.
+# Only pin apps available to the current user. Publication is managed separately.
 pinned_apps:
 {% for application in ood_dashboard_pinned_apps %}
   - "{{ application }}"

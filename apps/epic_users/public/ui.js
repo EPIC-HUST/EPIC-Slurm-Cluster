@@ -5,6 +5,7 @@ const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, c => (
   {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const icon = name => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
 const short = host => host.replace(/^epic-cluster-compute-/, "").toUpperCase();
+const roles = {"user": "普通用户", "epic-operators": "业务管理员", "epic-superadmins": "超级管理员"};
 const statuses = {all: "全部用户", active: "正常", expiring: "即将到期", expired: "已到期", disabled: "已停用"};
 const actions = {add: "新增用户", edit: "编辑授权", disable: "停用用户", enable: "恢复用户", renew: "调整有效期",
   apply: "部署清单", init: "首次导入", migrate: "清单迁移", expire: "到期回收", "ood-passwd": "设置 OOD 密码",
@@ -40,10 +41,15 @@ function options(values, chosen, first) {
   return pairs.map(([value, label]) => `<option value="${escapeHtml(value)}" ${value === chosen ? "selected" : ""}>${escapeHtml(label)}</option>`).join("");
 }
 
-function nameplate(name, subtitle, uid = 0, draft = false) {
+function roleBadge(role) {
+  if (!Object.hasOwn(roles, role)) return "";
+  return `<span class="role ${role}">${roles[role]}</span>`;
+}
+
+function nameplate(name, subtitle, uid = 0, draft = false, role = null) {
   return `<span class="avatar c${uid % 5}">${escapeHtml(name.slice(0, 2).toUpperCase())}</span>
     <span>${escapeHtml(name)}${draft ? '<span class="draft" title="有待部署修改" aria-label="有待部署修改"></span>' : ""}
-    <small>${escapeHtml(subtitle)}</small></span>`;
+    <small>${escapeHtml(subtitle)}${roleBadge(role)}</small></span>`;
 }
 
 async function load() {
@@ -53,8 +59,9 @@ async function load() {
     const data = await request();
     state = data;
     state.users.sort((a, b) => a.uid - b.uid);
-    $("identity").innerHTML = `<div class="person">${nameplate(state.actor, state.role === "epic-operators" ? "业务管理员" : "超级管理员")}</div>`;
+    $("identity").innerHTML = `<div class="person">${nameplate(state.actor, roles[state.role])}</div>`;
     for (const [id, values, label] of [
+      ["roleFilter", Object.entries(roles), "全部身份"],
       ["group", state.groups, "全部用户组"], ["account", state.accounts, "全部记账账户"],
       ["host", state.hosts.map(h => [h, short(h)]), "全部节点"],
       ["right", [["ssh", "SSH 直连"], ["slurm", "Slurm 提交"]], "全部权限"]
@@ -106,9 +113,11 @@ function grants(user, host) {
 
 function directory() {
   const q = $("query").value.trim().toLowerCase();
+  const role = $("roleFilter").value;
   const [group, account, host, right] = ["group", "account", "host", "right"].map(id => $(id).value);
   const matches = state.users.filter(u => {
     if (!u.name.includes(q) && !String(u.uid).includes(q)) return false;
+    if (role && u.role !== role) return false;
     if (group && !u.groups.includes(group) || account && account !== u.slurm_account) return false;
     if (!host && !right) return true;
     if (["expired", "disabled"].includes(u.status)) return false;
@@ -121,12 +130,12 @@ function directory() {
   const pages = Math.max(1, Math.ceil(users.length / size));
   page = Math.min(pages, Math.max(1, page));
   const start = (page - 1) * size;
-  $("columns").innerHTML = `<tr><th>用户 / UID</th><th>用户组</th><th>Slurm 账户</th>
+  $("columns").innerHTML = `<tr><th>用户 / UID / 身份</th><th>用户组</th><th>Slurm 账户</th>
     ${state.hosts.map(h => `<th class="machine" title="${escapeHtml(h)}">${escapeHtml(short(h))}</th>`).join("")}
     <th>状态 / 截止日</th><th></th></tr>`;
   $("rows").innerHTML = users.slice(start, start + size).map(u =>
     `<tr data-name="${escapeHtml(u.name)}"><td><button class="person">
-     ${nameplate(u.name, "UID " + u.uid + (u.protected ? " · 管理员" : ""), u.uid, Object.hasOwn(state.changes, u.name))}
+     ${nameplate(u.name, "UID " + u.uid, u.uid, Object.hasOwn(state.changes, u.name), u.role)}
      </button></td><td>${u.groups.map(g => `<span class="tag">${escapeHtml(g)}</span>`).join("") || "—"}</td>
      <td>${escapeHtml(u.slurm_account)}</td>${state.hosts.map(h => `<td class="machine">${grants(u, h)}</td>`).join("")}
      <td>${statusBadge(u)}</td><td>${icon("next")}</td></tr>`).join("");
@@ -178,11 +187,12 @@ function commands() {
 
 function pending() {
   const items = Object.entries(state.changes);
+  const userRoles = new Map(state.users.map(u => [u.name, u.role]));
   const notes = pendingTasks();
   $("pending").innerHTML = `<div>
     ${notes.length ? `<div class="note">${notes.map(escapeHtml).join("<br>")}</div>` : ""}
     <div class="panel">${items.map(([name, change]) => `<details open><summary class="event">
-    <strong>${escapeHtml(name)}</strong><span class="mark">${change.add ? "新增" : "修改"}</span>${icon("next")}</summary>
+    <strong>${escapeHtml(name)}</strong>${roleBadge(userRoles.get(name))}<span class="mark">${change.add ? "新增" : "修改"}</span>${icon("next")}</summary>
     ${detailsFor(change.add || change)}</details>`).join("") || '<div class="empty">清单与已部署的用户配置一致。</div>'}</div></div>
     <div class="panel content"><h3>在控制节点部署</h3>
     <div class="note">以下命令会处理所有管理员保存的变更。请逐条运行，先核对计划和检查结果，再部署。</div>
@@ -247,11 +257,11 @@ function updateValidity() {
 }
 
 function openEditor(action, user) {
-  const locked = user?.protected || user?.disabled;
+  const locked = action === "edit" && !user.can_edit;
   editing = {action, user, revision: state.revision, dirty: false};
   $("drawerTitle").textContent = action === "edit" && locked ? "用户详情" : actions[action];
   $("formError").hidden = true;
-  let fields = user ? `<div class="profile row"><div class="person">${nameplate(user.name, "UID " + user.uid + " · " + user.home, user.uid)}</div>
+  let fields = user ? `<div class="profile row"><div class="person">${nameplate(user.name, "UID " + user.uid + " · " + user.home, user.uid, false, user.role)}</div>
     <div>${statusBadge(user)}</div></div>` : "";
   let buttons = '<button type="button" data-close>取消</button>';
   let submit = "保存到清单";
@@ -263,8 +273,13 @@ function openEditor(action, user) {
   if (action === "edit") {
     if (locked) submit = "";
     if (user.protected) {
-      fields += '<div class="note">管理员账户受保护。请由超级管理员在终端维护。</div>';
-      buttons = '<button type="button" data-close>关闭</button>';
+      if (locked) {
+        fields += '<div class="note">仅超级管理员可以修改管理员的资源权限。</div>';
+        buttons = '<button type="button" data-close>关闭</button>';
+      } else {
+        $("drawerTitle").textContent = "编辑资源权限";
+        fields += '<div class="note">可修改记账账户、用户组和节点授权。管理员身份由 administrators.yml 维护，账户永久有效。</div>';
+      }
     } else {
       const toggle = user.disabled ? "enable" : "disable";
       buttons = `<button type="button" class="${user.disabled ? "" : "warn"}" data-action="${toggle}">${actions[toggle]}</button>
@@ -380,7 +395,7 @@ $("prev").onclick = () => { page--; directory(); };
 $("nextPage").onclick = () => { page++; directory(); };
 document.querySelector(".toolbar").oninput = () => { page = 1; directory(); };
 $("reset").onclick = () => {
-  for (const id of ["query", "group", "account", "host", "right"]) $(id).value = "";
+  for (const id of ["query", "roleFilter", "group", "account", "host", "right"]) $(id).value = "";
   filter = "all";
   page = 1;
   directory();
