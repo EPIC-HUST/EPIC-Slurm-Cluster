@@ -9,14 +9,48 @@
     mode: "0755"
     state: directory
 
-- name: Install the dashboard logo and scoped stylesheet
+- name: Install the Dashboard logo, stylesheet and theme switcher
   ansible.builtin.copy:
     src: "dashboard/{{ item }}"
     dest: "/var/www/ood/public/epic/{{ item }}"
     owner: root
     group: root
     mode: "0644"
-  loop: [brand.svg, home.css]
+  loop: [brand.svg, home.css, theme.js, activity.js]
+
+- name: Create the controller helper directory
+  ansible.builtin.file:
+    path: /usr/local/libexec
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the read-only Slurm node collector
+  ansible.builtin.copy:
+    src: epic_ood_nodes.py
+    dest: /usr/local/libexec/epic_ood_nodes.py
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the controller node snapshot timer
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [epic-ood-nodes.service, epic-ood-nodes.timer]
+  register: epic_ood_node_units
+
+- name: Enable periodic node snapshots without restarting OOD
+  ansible.builtin.systemd_service:
+    name: epic-ood-nodes.timer
+    daemon_reload: "{{ epic_ood_node_units.changed }}"
+    enabled: true
+    state: "{{ 'restarted' if epic_ood_node_units.changed else 'started' }}"
+  when: not (ansible_check_mode and epic_ood_node_units.changed)
 
 - name: Install the EPIC dashboard widgets
   ansible.builtin.template:
@@ -25,12 +59,44 @@
     owner: root
     group: root
     mode: "0644"
-  loop: [epic_disk_quota_status, epic_cluster_status]
+  loop: [epic_disk_quota_status, epic_nodes, epic_my_jobs]
 
 - name: Install the dashboard behavior configuration
   ansible.builtin.template:
     src: ondemand.yml.j2
     dest: "{{ ood_configuration_directory }}/ondemand.d/epic.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the dismissible EPIC announcement
+  ansible.builtin.template:
+    src: announcement-gpu-share-available.yml.j2
+    dest: "{{ ood_configuration_directory }}/announcements.d/00-gpu-share-available.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the persistent EPIC announcement
+  ansible.builtin.template:
+    src: announcement-banner.yml.j2
+    dest: "{{ ood_configuration_directory }}/announcements.d/00-epic-banner.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the required EPIC user documentation announcement
+  ansible.builtin.template:
+    src: announcement-first-login.yml.j2
+    dest: "{{ ood_configuration_directory }}/announcements.d/00-epic-fist-login.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Configure Job Composer data and navigation branding
+  ansible.builtin.template:
+    src: myjobs.env.j2
+    dest: "{{ ood_configuration_directory }}/apps/myjobs/env"
     owner: root
     group: root
     mode: "0644"

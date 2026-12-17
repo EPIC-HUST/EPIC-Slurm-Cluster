@@ -196,7 +196,7 @@ class RegistryTests(unittest.TestCase):
 
     @patch("epic_user.subprocess.run")
     def test_revision_pin_and_deferred_ssh(self, play):
-        """Reject stale review and fetch controller keys on a later SSH-only retry."""
+        """A deferred revocation needs no public key, controller SSH or Remote Files work."""
         self.cli("edit", "alice", "--access", self.b + "=none")
         with self.assertRaises(ValueError):
             self.cli("apply", "--revision", "1")
@@ -204,7 +204,12 @@ class RegistryTests(unittest.TestCase):
         self.cli("apply", "--revision", "2", "--defer", self.b)
         work = json.loads(self.cli("plan"))
         self.assertEqual(work["changes"], {})
-        self.assertEqual(work["ssh"], {self.ctl: ["alice"], self.b: ["alice"]})
+        self.assertEqual(work["ssh"], {})
+        self.assertEqual(work["pending"]["ssh"], {self.b: ["alice"]})
+        work = json.loads(self.cli("plan", "--resume", self.b))
+        self.assertEqual(work["ssh"], {self.b: ["alice"]})
+        self.assertEqual(work["ssh_key_source_users"], [])
+        self.assertEqual(work["ood_remote_users"], [])
 
     @patch("epic_user.today", return_value=dt.date(2028, 2, 28))
     def test_deadline_and_renewal(self, clock):
@@ -645,13 +650,80 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(json.loads(self.cli("plan", "--defer", self.a)), work)
         self.cli("apply", "--defer", self.a)
         pending = json.loads(self.cli("plan"))
-        self.assertEqual(pending["identity"], {self.a: ["newuser"]})
+        self.assertEqual(pending["pending"]["identity"], {self.a: ["newuser"]})
         self.assertFalse(pending["slurm"])
         self.cli("apply")
-        self.cli("apply")
+        self.assertEqual(play.call_count, 2)
+        self.cli("apply", "--resume", self.a)
         self.assertEqual(play.call_count, 3)
         self.assertIn("newuser", self.cli("history"))
         self.assertTrue(json.loads(self.cli("plan", "--full"))["slurm"])
+
+    @patch("epic_user.subprocess.run")
+    def test_offline_catchup_and_failed_resume(self, play):
+        """Simulate the old pending format plus an interrupted compute-only catch-up."""
+        baseline = cli.read_yaml(self.root / "applied.yml")
+        names = sorted(cli.by_name(baseline["cluster_users"]))
+        baseline["pending"] = {"ssh": {self.b: names}, "identity": {}, "quota": {}}
+        cli.write_yaml(self.root / "applied.yml", baseline)
+        self.assertEqual(ui.overview(self.root, self.policy, "admin", "role")["deferred"], [self.b])
+        self.cli("edit", "alice", "--access", self.a + "=ssh")
+        work = json.loads(self.cli("apply"))
+        self.assertEqual(work["ssh"], {self.ctl: ["alice"], self.a: ["alice"]})
+        self.assertEqual(work["ood_remote_users"], ["alice"])
+        self.assertEqual(work["pending"]["ssh"][self.b], names)
+        self.assertNotIn(self.b, json.loads(self.cli("plan", "--full"))["ssh"])
+        work = json.loads(self.cli("check", "--resume", self.b))
+        self.assertEqual(work["ssh"], {self.b: names})
+        self.assertEqual(work["ssh_key_source_users"], names)
+        self.assertEqual(work["ood_remote_users"], [])
+        play.side_effect = subprocess.CalledProcessError(4, "ansible-playbook")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.cli("apply", "--resume", self.b)
+        retry = json.loads(self.cli("plan"))
+        self.assertEqual(retry["deferred_hosts"], [self.b])
+        self.assertFalse(retry["ssh"] or retry["ood_remote_users"] or retry["ssh_key_source_users"])
+        play.side_effect = None
+        self.cli("apply", "--resume", self.b)
+        self.assertFalse(json.loads(self.cli("plan"))["deferred_hosts"])
+
+    @patch("epic_user.subprocess.run")
+    def test_failed_defer_then_failed_resume_still_holds_host(self, play):
+        """Both operations may fail before the hold has ever reached applied.yml."""
+        self.cli("disable", "alice")
+        play.side_effect = subprocess.CalledProcessError(4, "ansible-playbook")
+        for flag in ("--defer", "--resume"):
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.cli("apply", flag, self.a)
+            work = json.loads(self.cli("plan"))
+            self.assertEqual(work["deferred_hosts"], [self.a])
+            self.assertNotIn(self.a, work["ssh"])
+            self.assertIn("alice", work["pending"]["ssh"][self.a])
+        play.side_effect = None
+        self.cli("apply", "--resume", self.a)
+        self.assertEqual(json.loads(self.cli("plan"))["deferred_hosts"], [])
+
+    @patch("epic_user.subprocess.run")
+    def test_hold_without_tasks_and_web_resume(self, play):
+        """Empty holds survive refresh and a web check must bind its resume choice."""
+        self.cli("apply", "--defer", self.a)
+        play.assert_not_called()
+        self.assertEqual(json.loads(self.cli("plan"))["deferred_hosts"], [self.a])
+        with self.assertRaisesRegex(ValueError, "cannot defer"):
+            self.cli("plan", "--defer", self.a, "--resume", self.a)
+        with self.assertRaisesRegex(ValueError, "not deferred"):
+            self.cli("plan", "--resume", self.b)
+        body = dict(stage="plan", revision=1, defer=[], resume=[self.a], plan_id=None)
+        with patch.dict(os.environ, {"SUDO_USER": sorted(self.policy.protected)[0]}):
+            result = json.loads(self.cli(*ui.deployment_command(body, self.policy)))
+            self.assertTrue(result["runnable"])
+            self.assertEqual(result["deferred_hosts"], [])
+            body.update(stage="check", plan_id=result["plan_id"])
+            self.cli(*ui.deployment_command(body, self.policy))
+            self.assertEqual(play.call_args.args[0][-2:], ["--resume", self.a])
+        for bad in ([self.ctl], [self.a, self.a], ["--full"], True):
+            with self.assertRaises(ValueError):
+                ui.deployment_command(dict(body, resume=bad), self.policy)
 
     @patch("epic_user.subprocess.run")
     def test_failed_retry_after_revert(self, play):

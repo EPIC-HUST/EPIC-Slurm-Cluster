@@ -114,46 +114,10 @@
   ansible.builtin.import_tasks: dashboard.yml
   tags: [epic_user_dashboard]
 
-- name: Install the dismissible EPIC announcement
-  ansible.builtin.template:
-    src: announcement-gpu-share-available.yml.j2
-    dest: "{{ ood_configuration_directory }}/announcements.d/00-gpu-share-available.yml"
-    owner: root
-    group: root
-    mode: "0644"
-  notify: Restart all user PUNs
-
-- name: Install the persistent EPIC announcement
-  ansible.builtin.template:
-    src: announcement-banner.yml.j2
-    dest: "{{ ood_configuration_directory }}/announcements.d/00-epic-banner.yml"
-    owner: root
-    group: root
-    mode: "0644"
-  notify: Restart all user PUNs
-
-- name: Install the required EPIC user documentation announcement
-  ansible.builtin.template:
-    src: announcement-first-login.yml.j2
-    dest: "{{ ood_configuration_directory }}/announcements.d/00-epic-fist-login.yml"
-    owner: root
-    group: root
-    mode: "0644"
-  notify: Restart all user PUNs
-
 - name: Point Batch Connect at the shared dataroot
   ansible.builtin.template:
     src: dashboard.env.j2
     dest: "{{ ood_configuration_directory }}/apps/dashboard/env"
-    owner: root
-    group: root
-    mode: "0644"
-  notify: Restart all user PUNs
-
-- name: Point Job Composer at the shared dataroot
-  ansible.builtin.template:
-    src: myjobs.env.j2
-    dest: "{{ ood_configuration_directory }}/apps/myjobs/env"
     owner: root
     group: root
     mode: "0644"

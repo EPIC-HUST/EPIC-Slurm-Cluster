@@ -45,14 +45,20 @@ def overview(root, policy, actor, role):
         recent = deque(stream, maxlen=100)
     # An append in progress may not yet have its terminating newline.
     history = [json.loads(line) for line in reversed(recent) if line.endswith("\n")]
+    retries = {}
+    for name in ("inflight", "expiry-inflight"):
+        try:
+            retries[name] = cli.read_yaml(root / f"{name}.yml")
+        except FileNotFoundError:
+            pass
     return dict(actor=actor, role=role, today=day.isoformat(), users=users, job=cli.web_job(root),
                 groups=[g["name"] for g in data["access_groups"]],
                 accounts=list(policy.accounts), hosts=sorted(policy.compute),
                 revision=data["revision"], applied=(applied or {}).get("revision"),
                 changes=cli.changes(data, applied), pending=(applied or {}).get("pending", {}),
                 frozen=(applied or {}).get("expired_users", []),
-                retry=[name for name in ("inflight", "expiry-inflight")
-                       if (root / f"{name}.yml").exists()], history=history)
+                deferred=sorted(cli.deferred_hosts(applied, *retries.values())),
+                retry=list(retries), history=history)
 
 
 def command(body, policy, data, *, actor):
@@ -102,18 +108,23 @@ def command(body, policy, data, *, actor):
 
 def deployment_command(body, policy):
     """Accept only known stages, inventory hostnames, revision and review digest."""
-    cli.require(isinstance(body, dict) and set(body) == {"stage", "revision", "defer", "plan_id"},
+    cli.require(isinstance(body, dict) and set(body) - {"resume"} == {"stage", "revision", "defer", "plan_id"},
                 "部署参数无效")
     stage, revision, hosts, digest = (body[k] for k in ("stage", "revision", "defer", "plan_id"))
     cli.require(stage in ("plan", "check", "apply") and type(revision) is int, "部署操作或版本无效")
-    cli.require(isinstance(hosts, list) and all(isinstance(h, str) and h in policy.compute for h in hosts)
-                and len(hosts) == len(set(hosts)), "延后节点无效")
+    resume = body.get("resume", [])
+    for names in (hosts, resume):
+        cli.require(isinstance(names, list) and all(isinstance(h, str) and h in policy.compute for h in names)
+                    and len(names) == len(set(names)), "节点无效")
+    cli.require(set(hosts).isdisjoint(resume), "不能同时延后和恢复同一节点")
     args = ["web-deploy", stage, "--revision", str(revision)]
     if stage != "plan":
         cli.require(isinstance(digest, str) and re.fullmatch("[0-9a-f]{64}", digest), "请重新预览计划")
         args += ["--plan-id", digest]
     for host in hosts:
         args += ["--defer", host]
+    for host in resume:
+        args += ["--resume", host]
     return args
 
 
@@ -141,6 +152,7 @@ def save(env, policy, actor, *, deployment=False):
         if deployment:
             for reason, message in [
                 ("plan changed", "执行范围已变化，请刷新并重新检查。"),
+                ("host not deferred", "延后节点已变化，请刷新后重新选择。"),
                 ("check required", "请先用当前账号检查相同版本和节点范围。"),
                 ("full deployment", "需要全量同步，请在控制节点终端处理。"),
             ]:

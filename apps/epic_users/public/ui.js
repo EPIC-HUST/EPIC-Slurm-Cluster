@@ -8,7 +8,7 @@ const short = host => host.replace(/^epic-cluster-compute-/, "").toUpperCase();
 const roles = {"user": "普通用户", "epic-operators": "业务管理员", "epic-superadmins": "超级管理员"};
 const statuses = {all: "全部用户", active: "正常", expiring: "即将到期", expired: "已到期", disabled: "已停用"};
 const actions = {add: "新增用户", edit: "编辑授权", disable: "停用用户", enable: "恢复用户", renew: "调整有效期",
-  apply: "部署清单", "web-check": "提交网页检查", "web-apply": "提交网页部署",
+  apply: "部署清单", defer: "更新延后节点", "web-check": "提交网页检查", "web-apply": "提交网页部署",
   init: "首次导入", migrate: "清单迁移", expire: "到期回收", "ood-passwd": "设置 OOD 密码",
   "ood-passwd-failed": "设置密码失败", "apply-failed": "部署失败", "check-failed": "检查失败"};
 const labels = {uid: "UID", name: "用户名", groups: "用户组", slurm_account: "记账账户", access: "节点授权",
@@ -73,7 +73,7 @@ async function load() {
       ["right", [["ssh", "SSH 直连"], ["slurm", "Slurm 提交"]], "全部权限"]
     ]) $(id).innerHTML = options(values, $(id).value, label);
     $("add").disabled = false;
-    deferred = new Set([...deferred].filter(h => state.hosts.includes(h)));
+    deferred = new Set(state.deferred);
     render();
   } catch (err) {
     state = null;
@@ -93,7 +93,7 @@ function render() {
     else button.removeAttribute("aria-current");
     $(button.dataset.view).hidden = button.dataset.view !== view;
   }
-  $("title").textContent = {directory: "用户管理", pending: "待部署变更", history: "操作历史"}[view];
+  $("title").textContent = {directory: "User Management", pending: "Pending Changes", history: "Activity Log"}[view];
   $("meta").innerHTML = view === "history" ? "最近 100 条记录 · 北京时间" :
     `清单 <b>v${state.revision}</b>　·　${state.applied ? "已部署 v" + state.applied : "尚未部署"}`;
   $("add").hidden = view !== "directory";
@@ -182,8 +182,13 @@ function pendingTasks() {
   return lines;
 }
 
+function resuming() {
+  return state.deferred.filter(host => !deferred.has(host));
+}
+
 function commands() {
-  const flags = [...deferred].map(host => ` --defer ${host}`).join("");
+  const flags = [...deferred].map(host => ` --defer ${host}`).join("") +
+    resuming().map(host => ` --resume ${host}`).join("");
   const steps = [["预览计划", "plan"], ["检查部署", "check"], ["执行部署", `apply --revision ${state.revision}`]];
   $("commands").innerHTML = steps.map(([label, cmd], index) =>
     `<div class="row"><strong>${index + 1}. ${label}</strong>
@@ -201,9 +206,15 @@ function scopeDetails(work) {
     for (const [host, names] of Object.entries(work[key])) add(`${short(host)} · ${title}`, names);
     for (const [host, names] of Object.entries(work.pending[key])) add(`延后 ${short(host)} · ${title}`, names);
   }
+  add("仅从控制节点读取公钥", work.ssh_key_source_users);
+  add("OOD 远程文件", work.ood_remote_users);
   add("Slurm 授权", work.slurm_users);
   add("到期回收", work.freeze);
   add("恢复提交", work.thaw);
+  if (work.deferred_hosts.length || work.deferral_changed) {
+    rows.unshift(`<p>部署后保持延后 · ${escapeHtml(work.deferred_hosts.map(short).join("、") || "无")}</p>`);
+  }
+  if (resuming().length) rows.unshift(`<p>恢复同步 · ${escapeHtml(resuming().map(short).join("、"))}</p>`);
   if (work.freeze.length) rows.unshift('<p class="error">到期回收将移除 OOD 密码并取消这些用户的排队作业。</p>');
   if (!work.runnable) rows.push('<p class="muted">所选范围内没有需要执行的任务。</p>');
   return `<div class="scope"><p><strong>执行范围</strong> · 展开查看用户</p>${rows.join("")}</div>`;
@@ -226,6 +237,7 @@ function renderDeployment() {
       <strong>v${job.revision} · ${job.stage === "apply" ? "部署" : "检查"}${statusText[job.status]}</strong>
       <div>${escapeHtml(job.actor)} · ${escapeHtml(stamp)}</div>
       ${job.defer.length ? `<div>延后 ${escapeHtml(job.defer.map(short).join("、"))}</div>` : ""}
+      ${job.resume?.length ? `<div>恢复同步 ${escapeHtml(job.resume.map(short).join("、"))}</div>` : ""}
       ${running ? "后台任务运行中，关闭页面不会取消任务。" : ""}
       ${failed ? `<div>请核对计划并重新检查。排障日志单元为 epic-user-web-${escapeHtml(job.id)}.service</div>` : ""}
       ${job.stage === "check" && job.status === "success" && !passed ? "<div>请预览当前范围，只有本人通过检查的相同计划可以部署。</div>" : ""}
@@ -246,15 +258,19 @@ async function submitStage(stage) {
   if (stage === "apply") {
     const later = deferred.size ? `\n延后节点：${[...deferred].map(short).join("、")}` : "";
     const warning = preview.freeze.length ? `\n将回收到期权限并取消排队作业：${preview.freeze.join("、")}` : "";
-    if (!window.confirm(`确认在集群部署清单 v${revision}？\n这会执行所有已检查的变更和重试任务。${later}${warning}`)) return;
+    const resume = resuming().length ? `\n恢复同步：${resuming().map(short).join("、")}` : "";
+    if (!window.confirm(`确认在集群部署清单 v${revision}？\n这会执行所有已检查的变更和重试任务。${later}${resume}${warning}`)) return;
   }
   submitting = true;
   deployError = "";
   renderDeployment();
   try {
-    const result = await request({stage, revision, defer: [...deferred],
+    const result = await request({stage, revision, defer: [...deferred], resume: resuming(),
       plan_id: stage === "plan" ? null : preview.plan_id}, "deploy");
     if (stage === "plan") {
+      if (result.deferred_hosts.length !== deferred.size || result.deferred_hosts.some(h => !deferred.has(h))) {
+        throw new Error("延后节点已变化，请刷新后重新核对。");
+      }
       preview = result;
     } else {
       state.job = result;
@@ -302,7 +318,7 @@ function pending() {
     <div class="note">部署包含所有管理员已保存的变更及重试任务。检查通过后仍需确认部署。</div>
     <fieldset id="deferHosts"><legend>延后离线节点（可选）</legend><div class="checks">
     ${state.hosts.map(h => check("defer", h, short(h), deferred.has(h))).join("")}</div></fieldset>
-    <p class="muted">延后仅影响计算节点本地任务。实际范围以 plan 为准。</p>
+    <p class="muted">延后会持续生效，只影响计算节点本地任务。节点上线后，取消勾选并部署即可补齐积压任务。</p>
     <div id="deployment" aria-live="polite"></div>
     <details class="terminal"><summary>查看终端命令</summary><div id="commands"></div></details></div>`;
   commands();

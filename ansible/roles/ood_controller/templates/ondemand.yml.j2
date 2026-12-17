@@ -7,48 +7,51 @@ brand_bg_color: "#ffffff"
 brand_link_active_bg_color: "#e7f5f1"
 custom_css_files:
   - "/epic/home.css"
+custom_javascript_files:
+  - "/epic/theme.js"
+  - "/epic/activity.js"
 
 help_menu:
-  - group: "集群状态"
-  - title: "集群状态（Grafana）"
+  - group: "Monitoring"
+  - title: "Cluster Availability (Grafana)"
     icon: "fas://heartbeat"
     url: "http://epic-cluster-controller-01:3000/d/epic-cluster-availability"
     new_tab: true
-  - title: "资源使用概览（Grafana）"
+  - title: "Resource Usage (Grafana)"
     icon: "fas://chart-line"
     url: "http://epic-cluster-controller-01:3000/d/epic-cluster-overview"
     new_tab: true
-  - title: "Exporter 状态（Prometheus）"
+  - title: "Exporter Status (Prometheus)"
     icon: "fas://signal"
     url: "http://epic-cluster-controller-01:9090/targets"
     new_tab: true
-  - group: "EPIC 集群"
-  - title: "集群文档"
+  - group: "EPIC Cluster"
+  - title: "Cluster Documentation"
     icon: "fas://book"
     url: "https://epic-hust.github.io/EPIC-Slurm-Cluster/"
     new_tab: true
-  - title: "GitHub 仓库"
+  - title: "GitHub Repository"
     icon: "fab://github"
     url: "https://github.com/epic-hust/EPIC-Slurm-Cluster"
     new_tab: true
-  - group: "参考与支持"
-  - title: "Slurm 官方文档"
+  - group: "Resources and Support"
+  - title: "Slurm Documentation"
     icon: "fas://book"
     url: "https://slurm.schedmd.com/"
     new_tab: true
-  - title: "Slurm 排队与失败原因"
+  - title: "Slurm Job Reason Codes"
     icon: "fas://info-circle"
     url: "https://slurm.schedmd.com/job_reason_codes.html"
     new_tab: true
-  - title: "Open OnDemand 官方文档"
+  - title: "Open OnDemand Documentation"
     icon: "fas://book"
     url: "https://osc.github.io/ood-documentation/latest"
     new_tab: true
-  - title: "查看 GitHub Issues"
+  - title: "GitHub Issues"
     icon: "fab://github"
     url: "https://github.com/epic-hust/EPIC-Slurm-Cluster/issues"
     new_tab: true
-  - title: "提交问题"
+  - title: "Report an Issue"
     icon: "fas://bug"
     url: "https://github.com/epic-hust/EPIC-Slurm-Cluster/issues/new/choose"
     new_tab: true
@@ -70,16 +73,20 @@ dashboard_layout:
           widgets:
             - epic_disk_quota_status
     - columns:
-        - width: 8
-          widgets:
-            - sessions
-        - width: 4
-          widgets:
-            - epic_cluster_status
-    - columns:
         - width: 12
           widgets:
+            - epic_nodes
+            - epic_my_jobs
+            - sessions
             - motd
+
+# Fallback for sites where OOD's optional standalone widget route is disabled.
+custom_pages:
+  epic_nodes:
+    rows:
+      - columns:
+          - width: 12
+            widgets: [epic_nodes]
 
 remote_files_enabled: true
 remote_files_validation: false

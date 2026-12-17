@@ -1,0 +1,70 @@
+<%
+  report = nil
+  begin
+    candidate = JSON.parse(File.read("/run/epic-ood-nodes/#{Process.euid}.json"))
+    age = Time.now.to_i - candidate.fetch("timestamp")
+    if age.between?(0, 90) && candidate.fetch("user") == OodSupport::User.new.name
+      report = candidate
+    end
+  rescue SystemCallError, JSON::ParserError, KeyError, TypeError
+    # Never show an old allocation as free capacity.
+  end
+  refresh_path = if respond_to?(:widgets_path)
+                   widgets_path(widget_path: "epic_nodes")
+                 else
+                   custom_pages_path(page_code: "epic_nodes")
+                 end
+%>
+<section id="epic-nodes" class="epic-activity" aria-labelledby="epic-node-title"
+         data-refresh="<%= refresh_path %>">
+  <div class="epic-heading">
+    <h2 id="epic-node-title">Node Status</h2>
+    <span><%= report ? "Updated " + Time.at(report["timestamp"]).getlocal.strftime("%H:%M:%S") : "Unavailable" %></span>
+  </div>
+  <div class="epic-list">
+    <% if !report %>
+      <p class="epic-placeholder">节点数据暂不可用或已过期，稍后自动重试。</p>
+    <% elsif report["nodes"].empty? %>
+      <p class="epic-placeholder">当前账号没有 SSH 或 Slurm 节点授权。</p>
+    <% else %>
+      <table aria-labelledby="epic-node-title">
+        <thead><tr>
+          <th scope="col">Node</th><th scope="col">Access</th><th scope="col">Status</th>
+          <th scope="col">GPU <small>Free / Total</small></th>
+          <th scope="col">CPU <small>Free / Total</small></th>
+        </tr></thead>
+        <tbody>
+          <% report["nodes"].each do |node| %>
+            <% state = node["state"] %>
+            <tr>
+              <th scope="row" title="<%= node["host"] %>"><%= node["host"].sub(/\Aepic-cluster-compute-/, "").upcase %></th>
+              <td>
+                <% node["access"].each do |right| %>
+                  <span class="epic-grant epic-<%= right %>"><%= right == "ssh" ? "SSH" : "Slurm" %></span>
+                <% end %>
+              </td>
+              <td><span class="epic-indicator" data-state="<%= state.downcase %>"><%= state.capitalize %></span></td>
+              <% %w[gpu cpu].each do |key| %>
+                <% resource = node[key] %>
+                <td>
+                  <% if resource && resource["total"].to_i > 0 && !resource["whole"].nil? %>
+                    <div class="epic-balance">
+                      <progress value="<%= resource["percent"] %>" max="100" aria-label="<%= key.upcase %> free"></progress>
+                      <span>
+                        <b><%= resource["whole"] unless resource["whole"].zero? && resource["numerator"] %><% if resource["numerator"] %>
+                          <sup><%= resource["numerator"] %></sup>⁄<sub><%= resource["denominator"] %></sub><% end %></b>
+                        / <%= resource["total"] %>
+                      </span>
+                    </div>
+                  <% else %>
+                    <span class="epic-unknown">—<%= " / #{resource["total"]}" if resource && resource["total"].to_i > 0 %></span>
+                  <% end %>
+                </td>
+              <% end %>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    <% end %>
+  </div>
+</section>

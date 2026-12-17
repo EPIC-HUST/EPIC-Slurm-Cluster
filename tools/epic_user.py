@@ -303,7 +303,20 @@ def hosts_for(user, right):
     return {host for host, rights in user["access"].items() if right in rights}
 
 
-def plan(policy, current, applied, full=False, defer=(), retry=None, automatic=False):
+def deferred_hosts(*records):
+    """Older registries recorded only the tasks waiting on each offline host."""
+    hosts = set()
+    for record in records:
+        if record:
+            hosts.update(record.get("deferred_hosts", []))
+            # A failed resume must not clear a hold recorded only in inflight.yml.
+            hosts.update(record.get("resume_hosts", []))
+            for targets in record.get("pending", {}).values():
+                hosts.update(host for host, names in targets.items() if names)
+    return hosts
+
+
+def plan(policy, current, applied, full=False, defer=(), retry=None, automatic=False, resume=()):
     """Select per-host work while keeping the entire registry for global decisions."""
     expired = set(current.get("expired_users", []))
     frozen = set((applied or {}).get("expired_users", []))
@@ -314,7 +327,11 @@ def plan(policy, current, applied, full=False, defer=(), retry=None, automatic=F
     previous = by_name(applied["cluster_users"]) if applied else {}
     users = by_name(current["cluster_users"])
     require(previous.keys() <= users.keys(), "missing identity: use disable instead of deletion")
-    require(set(defer) <= policy.compute, "only compute nodes may be deferred")
+    held = deferred_hosts(applied, retry)
+    require((set(defer) | held | set(resume)) <= policy.compute, "only compute nodes may be deferred")
+    require(not set(defer).intersection(resume), "cannot defer and resume the same host")
+    require(set(resume) <= held, "host not deferred; refresh the plan")
+    defer = (held | set(defer)) - set(resume)
     full = full or not applied or current["access_groups"] != applied["access_groups"]
     controller = policy.controller
     hosts = policy.compute | {controller}
@@ -353,16 +370,20 @@ def plan(policy, current, applied, full=False, defer=(), retry=None, automatic=F
         for task, targets in tasks.items():
             for host, names in pending.get(task, {}).items():
                 targets[host].update(names)
-    for host in hosts - set(defer) - {controller}:
-        tasks["ssh"][controller].update(tasks["ssh"][host])
-    if automatic:
-        # Do not retry unrelated pending edits or touch deferred machines.
-        defer = set(defer) | {host for targets in deferred.values() for host in targets}
+    # A compute-only retry needs an existing public key, never controller
+    # authorization, key generation, client configuration or OOD updates.
+    key_reads = {name for host in policy.compute - defer for name in tasks["ssh"][host]
+                 if name not in tasks["ssh"][controller] and name not in expired
+                 and host in hosts_for(users[name], "ssh")}
     # Only clear a Linux deadline previously managed by this tool.
     clear_dates = {n for n, old in previous.items() if old["expires_at"] and not users[n]["expires_at"]}
     clear_dates.update((retry or {}).get("clear_dates", []))
     clear_dates.update((applied or {}).get("clear_dates", []))
     result = {"slurm": bool(slurm_users), "slurm_users": sorted(slurm_users),
+              "deferred_hosts": sorted(defer), "resume_hosts": sorted(set(resume)),
+              "deferral_changed": defer != deferred_hosts(applied),
+              "ssh_key_source_users": sorted(key_reads),
+              "ood_remote_users": sorted(tasks["ssh"][controller]),
               "clear_dates": sorted(clear_dates),
               "automatic": automatic, "freeze": sorted(expired & slurm_users),
               "thaw": sorted(frozen - expired - {n for n, u in users.items() if u["disabled"]}),
@@ -463,9 +484,21 @@ def ood_password(root, policy, users, name, day):
     audit(root, "ood-passwd", user=name)
 
 
+def has_tasks(work):
+    return any(work[k] for k in ("slurm", "identity", "ssh", "quota"))
+
+
 def deploy(root, ansible, data, work, check):
     """Run only the selected stages and commit a baseline after success."""
-    if not any(work[k] for k in ("slurm", "identity", "ssh", "quota")):
+    if not has_tasks(work):
+        if work["deferral_changed"]:
+            # Persist an operator decision even with an otherwise idle cluster.
+            # Never advance the deployed revision or discard interrupted work.
+            if not check:
+                baseline = root / "applied.yml"
+                write_yaml(baseline, dict(read_yaml(baseline), deferred_hosts=work["deferred_hosts"]))
+                audit(root, "defer", deferred_hosts=work["deferred_hosts"])
+            return
         print("No runnable changes.")
         return
     retry = root / ("expiry-inflight.yml" if work["automatic"] else "inflight.yml")
@@ -490,13 +523,14 @@ def deploy(root, ansible, data, work, check):
         suffix = "-expiry-" + today().isoformat() if work["automatic"] else ""
         write_yaml(root / "snapshots" / f"{data['revision']}{suffix}.yml", data)
         delayed = {name for names in work["pending"]["identity"].values() for name in names}
-        write_yaml(root / "applied.yml", dict(data, pending=work["pending"],
+        write_yaml(root / "applied.yml", dict(data, pending=work["pending"], deferred_hosts=work["deferred_hosts"],
                                                clear_dates=sorted(delayed.intersection(work["clear_dates"]))))
         retry.unlink()
         if not work["automatic"]:
             (root / "expiry-inflight.yml").unlink(missing_ok=True)
         audit(root, "expire" if work["automatic"] else "apply", revision=data["revision"],
-              pending=work["pending"], freeze=work["freeze"], thaw=work["thaw"])
+              pending=work["pending"], deferred_hosts=work["deferred_hosts"],
+              freeze=work["freeze"], thaw=work["thaw"])
 
 
 def prepare_deployment(root, policy, data, applied, day, args):
@@ -518,11 +552,16 @@ def prepare_deployment(root, policy, data, applied, day, args):
         # Never redeploy it from a timer.
         retry = expiry_retry
     prior = read_yaml(retry) if retry.exists() else {}
-    if not automatic and expiry_retry.exists():
-        prior["freeze"] = sorted(set(prior.get("freeze", [])) |
-                                 set(read_yaml(expiry_retry)["freeze"]))
+    # Respect offline hosts across manual and expiry runs without importing
+    # unapproved manual changes into the expiry timer.
+    other = root / "inflight.yml" if automatic else expiry_retry
+    if other.exists():
+        other_work = read_yaml(other)
+        prior["deferred_hosts"] = sorted(deferred_hosts(prior, other_work))
+        if not automatic:
+            prior["freeze"] = sorted(set(prior.get("freeze", [])) | set(other_work["freeze"]))
     return plan(policy, data, applied, getattr(args, "full", False), args.defer,
-                prior, automatic)
+                prior, automatic, getattr(args, "resume", ()))
 
 
 def changes(data, applied):
@@ -602,7 +641,7 @@ def web_deploy(args, root, ansible, policy):
     previous = web_job(root)
     require(previous.get("status") != "running", "registry busy")
     data, work, plan_id = web_scope(args, root, policy)
-    runnable = any(work[key] for key in ("identity", "ssh", "slurm", "quota"))
+    runnable = has_tasks(work) or work["deferral_changed"]
     if args.stage == "plan":
         print(json.dumps(dict(plan_id=plan_id, runnable=runnable, **work)))
         return
@@ -613,19 +652,21 @@ def web_deploy(args, root, ansible, policy):
                 "check required")
 
     job = dict(id=secrets.token_hex(12), actor=actor, stage=args.stage, status="running",
-               revision=args.revision, defer=sorted(args.defer), plan_id=plan_id,
+               revision=args.revision, defer=work["deferred_hosts"], resume=sorted(args.resume), plan_id=plan_id,
                started=dt.datetime.now(dt.timezone.utc).isoformat())
     cmd = ["/usr/bin/systemd-run", "--quiet", "--collect", "--service-type=exec",
            "--unit=epic-user-web-" + job["id"], "--setenv=EPIC_USER_JOB=" + job["id"],
            "--setenv=SUDO_USER=" + actor, "/usr/local/sbin/epic-user", "web-deploy",
            args.stage, "--revision", str(args.revision), "--plan-id", plan_id]
-    for host in job["defer"]:
+    for host in args.defer:
         cmd.extend(["--defer", host])
+    for host in args.resume:
+        cmd.extend(["--resume", host])
     # The worker waits on this same lock until the parent publishes the job.
     subprocess.run(cmd, check=True, timeout=12)
     write_yaml(path, job)
     audit(root, "web-" + args.stage, revision=args.revision,
-          job=job["id"], defer=job["defer"])
+          job=job["id"], defer=job["defer"], resume=job["resume"])
     print(json.dumps(job))
 
 
@@ -686,7 +727,8 @@ def parser():
                      "立即回收访问、移除 OOD 密码并取消仍在排队的作业，保留正在运行的作业。"
                      "未部署的续期不会生效。", "--check")
     expire.add_argument("--check", action="store_true", help="预览回收范围，不写入账户或取消作业")
-    defer_help = "延后指定计算节点的本地操作，可重复。控制节点的授权仍会处理"
+    defer_help = "持续延后指定计算节点的本地操作，可重复。控制节点的授权仍会处理"
+    resume_help = "恢复指定延后节点并补齐积压任务，可重复。仅成功部署后生效"
     web = command("web-deploy", "用户管理页面的增量部署入口",
                   "仅限已配置的管理员。检查和部署在后台运行，部署要求同一人已检查相同计划。",
                   "plan --revision 12")
@@ -694,6 +736,7 @@ def parser():
     web.add_argument("--revision", required=True, type=int, help="清单版本号")
     web.add_argument("--plan-id", help="预览返回的计划标识，检查和部署时必填")
     web.add_argument("--defer", action="append", default=[], metavar="COMPUTE_HOST", help=defer_help)
+    web.add_argument("--resume", action="append", default=[], metavar="COMPUTE_HOST", help=resume_help)
     expire.add_argument("--defer", action="append", default=[], metavar="COMPUTE_HOST", help=defer_help)
     history = command("history", "查看最近的操作记录", "按时间顺序输出 JSONL 记录。", "--last 5")
     history.add_argument("--last", type=int, default=20, help="显示最后 N 条记录，默认 20")
@@ -743,8 +786,9 @@ def parser():
     }
     for action, (summary, effects, example) in stages.items():
         sub = command(action, summary, effects, example)
-        sub.add_argument("--full", action="store_true", help="处理全部用户和主机，默认仅增量")
+        sub.add_argument("--full", action="store_true", help="处理全部用户，继续跳过已延后节点")
         sub.add_argument("--defer", action="append", default=[], metavar="COMPUTE_HOST", help=defer_help)
+        sub.add_argument("--resume", action="append", default=[], metavar="COMPUTE_HOST", help=resume_help)
         if action == "apply":
             sub.add_argument("--revision", type=int, help="仅当当前版本与已审阅的 plan 版本相同时才部署")
     return cli

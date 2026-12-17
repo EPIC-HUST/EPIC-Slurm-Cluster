@@ -86,7 +86,8 @@ sudo /usr/bin/python3 -I tools/epic_user.py apply --full
 - `epic-user apply` 将同一版本的完整清单和分主机任务列表写入一次性请求，交给 `user_onboarding.yml`。分组和 Slurm 始终使用完整名单。普通增量不会重装 OOD、重启 PUN 或发布配额采集器。全量用户校准使用 `check --full` 和 `apply --full`，基础设施仍由独立剧本维护。
 - `applied.yml` 保存成功部署的版本和延后主机任务。直接调用基础设施剧本时读取这一版本，避免发布尚未检查的编辑。首次 `apply` 前若未采用旧基线，只有 CLI 部署有候选快照。不要并发运行独立剧本。
 - `inflight.yml` 保留失败或中断的执行范围。修复后再次 `plan`、`check`、`apply`。即使手工撤回了原变更，工具仍会复查可能部分生效的任务。成功后将清单保存为 `snapshots/<版本号>.yml`。历史快照不包含密码或用户文件。NFS 上线前只保存在控制节点。
-- `sudo epic-user apply --defer <计算节点名>` 允许在指定节点维护时单独保留该机任务。查看[日常操作和离线节点恢复](../admin/users.md)。
+- `sudo epic-user apply --defer <计算节点名>` 持续延后该节点。旧基线的 `pending` 会自动识别。恢复时给 `plan`、`check`、`apply` 分别传入 `--resume <计算节点名>`。这些选项仅适用于 epic-user，直接执行基础设施剧本时仍按剧本主机范围操作。查看[日常操作和离线节点恢复](../admin/users.md)。
+- `ssh` 按主机列出本地授权任务，`ssh_key_source_users` 只列出补同步所需的额外公钥，`ood_remote_users` 指定控制节点上的 Remote Files 和停用登录处理范围。单独补齐计算节点时只读取已授权用户的现有公钥，缺失时停止，不重新生成。旧版 `inflight.yml` 未区分公钥读取和授权变更，首次重试仍会核对其中记录的控制节点任务，避免漏掉已部分执行的授权。不要直接删除重试文件。
 
 运行 `python3 -m unittest discover -s tests` 验证 CLI、权限和失败重试。已有集群的身份锚点可执行 `sudo python3 tests/validate_identity_manifest.py /srv/epic/registry/registry.yml ansible/inventory/hosts.yml` 检查。
 
@@ -95,6 +96,6 @@ sudo /usr/bin/python3 -I tools/epic_user.py apply --full
 `epic-user-expire.timer` 按北京时间每天 00:05 调用 `epic-user expire`，错过的执行在定时器恢复后补跑。服务失败后每隔 15 分钟重试。没有新到期用户和失败记录时直接返回。清单的日期判断使用北京时间，Linux shadow 账户到期按 UTC 日设置，控制节点定时器负责北京时间的回收。定时器延误、节点离线或部署失败时，实际限制可能迟于日期边界生效。
 
 - 自动检查只读取 `applied.yml` 中已经部署的授权和日期。人工停用优先。已生效的自然到期状态保存在 `expired_users`；`disabled` 始终表示人工决定。作业、主目录和原授权的处理见[管理员说明](../admin/users.md)。
-- `expiry-inflight.yml` 记录自动回收的重试范围。自动回收不会重放人工部署的 `inflight.yml`。已延后主机保留在 `pending` 中，恢复后用普通 `apply` 补齐。
+- `expiry-inflight.yml` 记录自动回收的重试范围。自动回收只继承人工部署的延后节点，不重放人工变更。已延后主机的任务保留在 `pending` 中，恢复后用 `apply --resume <计算节点名>` 补齐。
 - 自然到期先在控制节点移除 OOD 登录并限制 Slurm，再处理计算节点。集群将用户关联的 `MaxSubmitJobs` 保留给到期机制。到期设为 0，读回验证后用 `scancel --ctld --state=PENDING` 限定用户和状态。保留原有关联让已运行作业结束。续期在授权同步成功后才清除该限制。部署前确认该字段未用于其他策略，遇到其他数值任务会停止。不能用手动设置相同的零值区分其他封禁原因。
 - 排障时运行 `systemctl status epic-user-expire.timer` 和 `journalctl -u epic-user-expire.service`。若发现部分执行失败，核对 `sudo epic-user expire --check`，并检查 `sacctmgr -nP show assoc WOPLimits format=User,Account,Partition,MaxSubmitJobs`。

@@ -84,6 +84,17 @@
   when: epic_ssh_keys_after.results[epic_ssh_user_index].stat.exists
   register: epic_ssh_public_key_reads
 
+- name: Read existing public keys for compute-only catch-up
+  # Do not generate a replacement pair or update the controller. A missing
+  # key must fail the check as well as the deployment.
+  ansible.builtin.slurp:
+    src: "{{ item.home }}/.ssh/epic_cluster_ed25519.pub"
+  become_user: "{{ item.name }}"
+  loop: "{{ ssh_key_source_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: epic_ssh_source_reads
+
 - name: Initialize the public-key source map
   # This fact exists only during the current playbook run and is not written to
   # the repository or a persistent secret store.
@@ -98,7 +109,7 @@
         epic_cluster_public_keys
         | combine({item.item.name: item.content | b64decode | trim})
       }}
-  loop: "{{ epic_ssh_public_key_reads.results }}"
+  loop: "{{ epic_ssh_public_key_reads.results + epic_ssh_source_reads.results }}"
   loop_control:
     label: "{{ item.item.name }}"
   when: not (item.skipped | default(false))

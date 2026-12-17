@@ -3,7 +3,9 @@ id: 00-cpu-allocation-policy-20260911
 type: info
 dismissible: true
 msg: |
-  ### CPU 超分已关闭，GPU 共享继续开放
+  ### CPU and GPU Sharing
+
+  CPU 超分已关闭，GPU 共享继续开放。
 
   CPU 按核分配，同一个 core 不会同时分配给多个 Slurm 作业；多个作业仍可在同一节点运行。
   OOD 已移除 CPU 超分开关，旧提交脚本请删除 `#SBATCH --oversubscribe`。

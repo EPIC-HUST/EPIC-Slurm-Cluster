@@ -12,6 +12,14 @@ identity_users: >-
 ssh_users: >-
   {{ cluster_users | selectattr('name', 'in', epic_plan.ssh.get(inventory_hostname, [])) | list
      if epic_plan is defined else cluster_users }}
+# Additional public keys required only by a resuming compute host. Standalone
+# plays already generate and read all active users' keys on the controller.
+ssh_key_source_users: >-
+  {{ cluster_users | selectattr('name', 'in', epic_plan.ssh_key_source_users) | rejectattr('disabled') | list
+     if epic_plan is defined else [] }}
+ood_remote_users: >-
+  {{ cluster_users | selectattr('name', 'in', epic_plan.ood_remote_users) | list
+     if epic_plan is defined else cluster_users }}
 quota_users: >-
   {{ cluster_users | selectattr('name', 'in', epic_plan.quota[inventory_hostname]) | list
      if epic_plan is defined else cluster_users }}

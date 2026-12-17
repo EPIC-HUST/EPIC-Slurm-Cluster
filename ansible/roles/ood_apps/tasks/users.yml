@@ -16,7 +16,7 @@
     owner: "{{ item.name }}"
     group: "{{ item.name }}"
     mode: "0700"
-  loop: "{{ ssh_users }}"
+  loop: "{{ ood_remote_users }}"
   loop_control:
     label: "{{ item.name }}"
 
@@ -29,7 +29,7 @@
     owner: "{{ item.name }}"
     group: "{{ item.name }}"
     mode: "0600"
-  loop: "{{ ssh_users }}"
+  loop: "{{ ood_remote_users }}"
   loop_control:
     label: "{{ item.name }}"
   vars:
@@ -40,5 +40,5 @@
     path: "{{ ood_authentication_file }}"
     regexp: "^{{ item.name | regex_escape }}:"
     state: absent
-  loop: "{{ ssh_users | selectattr('disabled') | list }}"
+  loop: "{{ ood_remote_users | selectattr('disabled') | list }}"
   no_log: true

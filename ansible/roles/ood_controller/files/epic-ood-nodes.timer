@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh EPIC Dashboard node availability
+
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=30s
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target

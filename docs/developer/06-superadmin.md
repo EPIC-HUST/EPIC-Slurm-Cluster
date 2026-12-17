@@ -45,17 +45,25 @@ sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-playbook pl
 sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-playbook playbooks/administrators.yml --tags epic_user_ui
 ```
 
-如果只需更新已经安装的首页，在上述目录中运行以下命令即可。该标签会发布 `/var/www/ood/public/epic/` 下的静态资源、个人磁盘配额与集群资源组件和已有的 `/etc/ood/config/ondemand.d/epic.yml`，不会重新安装用户管理应用、修改 sudoers 或重启所有人的 Web Server。
+如果只需更新已有的 Dashboard，在上述目录中运行以下命令即可。该标签发布 `/var/www/ood/public/epic/` 下的静态资源、首页组件、`/etc/ood/config/ondemand.d/epic.yml`、仓库管理的三条公告和 Job Composer 的 `apps/myjobs/env`，并启用节点快照定时器。不会重装用户管理应用、修改 sudoers 或重启所有人的 Web Server。
 
 ```bash
 sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-playbook playbooks/administrators.yml --tags epic_user_dashboard
 ```
 
-刷新 OOD 首页，在「Pinned Apps」中查找「用户管理」。若仍未显示，用「Help → Restart Web Server」重启自己的 Web Server 后再检查。全新站点首次运行 `ood.yml` 时生成首页配置。
+刷新 OOD 首页，在「Pinned Apps」中查找「User Management」。若仍未显示，用「Help → Restart Web Server」重启自己的 Web Server 后再检查。全新站点首次运行 `ood.yml` 时生成首页配置。
 
-首页用 OOD 的 `dashboard_layout` 分行排列。首行显示应用和磁盘配额，第二行显示交互会话和集群资源，最后显示 MOTD。没有活动会话时，资源面板会利用整行空间。`epic_cluster_status` 只添加标题，数据和刷新由 OOD 原生 `system_status` 负责。配额进度条以软限额为分母，未配置软限额时用硬限额。过期报告标明采集时间。公告保留原生确认操作。
+Dashboard 默认使用深色主题。用户可在导航栏选择 System、Light 或 Dark。浏览器通过同源的 `localStorage` 保存选择，用户管理页面沿用这个设置。公告样式覆盖使用 Dashboard 布局的页面。Job Composer 在 OOD 4.2.6 中单独渲染，使用自己的浅色导航和 EPIC 标志。独立应用及远程桌面有各自的主题。
 
-升级 OOD 后，分别在有会话和无会话时检查首页，确认普通用户和管理员各自的应用可见性、启动链接、连接与取消按钮、公告和状态刷新。若卡片样式失配，可以移除 `ondemand.yml.j2` 中的 `custom_css_files` 配置并重新发布首页，原生组件和链接仍保留。
+首页的 `dashboard_layout` 首行显示应用和磁盘配额，随后依次是固定全宽的 Node Status、My Jobs、原生交互会话和 MOTD。配额条表示已使用比例，节点条表示剩余比例。公告保留原生确认操作。
+
+控制节点的 `epic-ood-nodes.timer` 每 30 秒启动一次短任务，读取 `/srv/epic/registry/applied.yml`，查询一次 `scontrol --oneliner show nodes`。只保留当前用户有 SSH 或 Slurm 授权的计算节点，停用或过期账户收到空列表。每份快照原子发布到 `/run/epic-ood-nodes/<UID>.json`，属主为 root、属组为用户私有主组、权限为 0640。PUN 按有效 UID 读取，核对用户名并拒绝超过 90 秒的快照。用户清单和作业信息不会发布到公共静态目录。
+
+GPU 余量按整卡等价值计算。总卡数减去整卡占用，再减去已分配分片数除以每卡分片数。余量可能分散在多张物理卡上，不保证整卡申请立即启动。CPU 使用 Slurm 的有效数量减去已分配数量。不可调度节点显示零余量，未知数据用横线表示。权限列反映已部署的授权，延后节点的本地 SSH 配置可能仍需补同步。
+
+可见页面每 30 秒刷新一次。节点优先使用 OOD 的组件路由，未启用时使用 `custom_pages` 中的 `epic_nodes`。My Jobs 请求当前用户的 Active Jobs JSON，保留原生页面的详情和取消操作。升级 OOD 后检查作业字段和筛选参数。节点数据不可用时先检查 `systemctl status epic-ood-nodes.timer` 和 `sudo journalctl -u epic-ood-nodes.service -n 30`。
+
+升级 OOD 后，分别在有会话和无会话时检查首页，确认普通用户和管理员各自的应用可见性、启动链接、连接与取消按钮、公告和状态刷新。检查明暗主题下的导航、表单和文件列表。若样式失配，可从 `ondemand.yml.j2` 移除 `custom_css_files` 和 `custom_javascript_files` 后重新发布 Dashboard，原生组件和链接仍保留。
 
 应用目录由 root 管理，通过所属组和 ACL 对两类管理员开放。应用还检查当前进程的有效身份、实时组成员和仓库中的管理员名单。新增或撤销组成员后需重启对应用户的 OOD Web Server，刷新组权限。应用更新只标记自身的 Passenger 重启文件。
 

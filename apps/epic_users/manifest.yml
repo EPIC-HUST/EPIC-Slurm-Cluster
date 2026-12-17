@@ -1,5 +1,5 @@
 ---
-name: 用户管理
+name: User Management
 description: 管理 EPIC 用户、节点授权和有效期，查看待部署变更。
 category: Clusters
 icon: fas://users-cog

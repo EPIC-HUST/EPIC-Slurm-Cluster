@@ -1,15 +1,33 @@
 :root {
   --ink: #182638; --subtle: #637185; --line: #e1e7ec; --accent: #096e66;
-  --tint: #e7f5f1; --bg: #f5f7f9; --bad: #b7353a;
+  --tint: #e7f5f1; --bg: #f5f7f9; --bad: #b7353a; --surface: #fff;
   font: 14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
   color: var(--ink); background: var(--bg); font-variant-numeric: tabular-nums;
 }
+:root[data-bs-theme=dark] {
+  color-scheme: dark;
+  --ink: #e6eef6; --subtle: #a8bccd; --line: #344555; --accent: #73d8ca;
+  --tint: #1c3739; --bg: #101820; --bad: #ff9b9f; --surface: #192530;
+}
+[data-bs-theme=dark] :is(button, select, input, th, td) { border-color: var(--line) }
+[data-bs-theme=dark] :is(button:hover:not(:disabled), summary:hover, tr[data-name]:hover) { background: var(--tint) }
+[data-bs-theme=dark] button.primary:not(:disabled) { background: #096e66; color: white; border-color: #26877d }
+[data-bs-theme=dark] button.danger:not(:disabled) { background: #ad363d; color: white; border-color: #bd454d }
+[data-bs-theme=dark] :is(th, .role, .tag, .grant, .tabs button:not([aria-pressed=true]) span) { background: var(--bg); color: var(--subtle) }
+[data-bs-theme=dark] .state.disabled { color: var(--subtle) }
+[data-bs-theme=dark] :is(.note, .ssh, .role.epic-operators, #deployment .job.running) { background: #203951; color: #aed7ff }
+[data-bs-theme=dark] .role.epic-superadmins { background: #362b50; color: #d4b8ff }
+[data-bs-theme=dark] .slurm { background: var(--tint); color: var(--accent) }
+[data-bs-theme=dark] .active { color: #6cdab3 }
+[data-bs-theme=dark] :is(.expiring, .draft, .mark) { color: #f5c370 }
+[data-bs-theme=dark] .mark { background: #423323 }
+[data-bs-theme=dark] :is(.error, #deployment .job.failed, #deployment .job.interrupted) { background: #482830; color: var(--bad) }
 * { box-sizing: border-box }
 [hidden], .symbols { display: none !important }
 body, h1, h2, h3, p { margin: 0 }
 .wrap { width: min(1320px,94%); margin: auto }
 svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0 }
-button, select, input { color: inherit; border: 1px solid #d6dfe6; border-radius: 7px; font: inherit; background: white; padding: 0 12px; height: 38px; max-width: 100% }
+button, select, input { color: inherit; border: 1px solid #d6dfe6; border-radius: 7px; font: inherit; background: var(--surface); padding: 0 12px; height: 38px; max-width: 100% }
 button, select, summary, input[type=checkbox] { cursor: pointer }
 button, a, .actions, .top .wrap, .brand, nav, .tabs, .toolbar, .heading, footer, dialog header, .person, .check, .event, .row {
   display: flex; align-items: center; gap: 9px;
@@ -17,12 +35,12 @@ button, a, .actions, .top .wrap, .brand, nav, .tabs, .toolbar, .heading, footer,
 button, a { justify-content: center; white-space: nowrap; text-decoration: none; font-weight: 500 }
 button:hover:not(:disabled), summary:hover { background-color: #f1f6f7; color: var(--accent) }
 button:disabled { opacity: .45; cursor: default }
-button.primary, button.primary:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: white; padding: 0 17px; font-weight: 600 }
+button.primary, button.primary:hover:not(:disabled) { background: #096e66; border-color: #096e66; color: white; padding: 0 17px; font-weight: 600 }
 button.primary:hover:not(:disabled), button.danger:hover:not(:disabled) { filter: brightness(.9) }
-button.danger, button.danger:hover:not(:disabled) { background: var(--bad); color: white; border-color: var(--bad) }
+button.danger, button.danger:hover:not(:disabled) { background: #b7353a; color: white; border-color: #b7353a }
 button.warn { color: var(--bad); border-color: #eec9c9 }
 :focus-visible { outline: 3px solid #50b9b6; outline-offset: 1px }
-.top { background: white; border-bottom: 1px solid var(--line) }
+.top { background: var(--surface); border-bottom: 1px solid var(--line) }
 .top .wrap { min-height: 68px; gap: 28px }
 .brand { font: 800 23px/1 Arial,sans-serif; letter-spacing: 1px; gap: 6px }
 .brand svg { width: 31px; height: 31px; stroke: none }
@@ -52,7 +70,7 @@ h3 { font-size: 15px; margin-bottom: 12px }
 #meta b { font-weight: 600; color: var(--accent) }
 #refresh, #prev, #nextPage, [data-close] { width: 38px; padding: 0 }
 #prev svg { transform: rotate(180deg) }
-.panel { background: white; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 2px 5px #1b384806; overflow: hidden; margin-bottom: 32px }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 2px 5px #1b384806; overflow: hidden; margin-bottom: 32px }
 .tabs { height: 55px; gap: 23px; border-bottom: 1px solid var(--line); padding: 0 21px; overflow-x: auto }
 .toolbar { padding: 17px 22px; gap: 12px; flex-wrap: wrap }
 .toolbar select { font-size: 13px }
@@ -100,7 +118,7 @@ footer button { height: 34px; color: var(--ink) }
 .note { background: #f0f6fb; color: #415e77; font-size: 13px }
 #toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 26px; background: #193d40; color: white; padding: 12px 23px; border-radius: 9px; z-index: 4; max-width: 94vw }
 body:has(dialog[open]) { overflow: hidden }
-dialog { width: min(540px,100%); max-width: none; border: 0; padding: 0; margin: 0 0 0 auto; height: 100dvh; max-height: none; color: inherit; box-shadow: -12px 0 40px #0c1d2f19 }
+dialog { background: var(--surface); width: min(540px,100%); max-width: none; border: 0; padding: 0; margin: 0 0 0 auto; height: 100dvh; max-height: none; color: inherit; box-shadow: -12px 0 40px #0c1d2f19 }
 dialog::backdrop { background: #142b4160 }
 form { height: 100%; display: flex; flex-direction: column }
 dialog header, dialog footer { padding: 18px 24px; border-bottom: 1px solid var(--line) }
@@ -167,7 +185,7 @@ details[open] summary svg { transform: rotate(90deg) }
   .toolbar { gap: 8px }
   .search { width: 100% }
   .tabs { gap: 14px }
-  th:first-child, td:first-child { position: sticky; left: 0; background: white; box-shadow: 1px 0 var(--line); padding-left: 12px }
+  th:first-child, td:first-child { position: sticky; left: 0; background: var(--surface); box-shadow: 1px 0 var(--line); padding-left: 12px }
 }
 @media (max-width: 580px) {
   .wrap { width: 94% }

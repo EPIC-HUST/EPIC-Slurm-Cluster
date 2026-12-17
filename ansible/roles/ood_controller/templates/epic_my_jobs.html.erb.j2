@@ -1,0 +1,21 @@
+<% if respond_to?(:active_jobs_path) %>
+  <% options = { jobfilter: "user", jobcluster: "all" } %>
+  <section id="epic-jobs" class="epic-activity" aria-labelledby="epic-job-title"
+           data-source="<%= active_jobs_path(**options, format: :json) %>"
+           data-owner="<%= OodSupport::User.new.name %>">
+    <div class="epic-heading">
+      <h2 id="epic-job-title">My Jobs <small id="epic-job-count"></small></h2>
+      <a href="<%= active_jobs_path(**options) %>">Active Jobs <i class="fas fa-arrow-right" aria-hidden="true"></i></a>
+    </div>
+    <div class="epic-list">
+      <p class="epic-placeholder" role="status">正在读取当前作业…</p>
+      <table aria-labelledby="epic-job-title" hidden>
+        <thead><tr>
+          <th scope="col">ID</th><th scope="col">Name</th><th scope="col">Account</th>
+          <th scope="col">Time Used</th><th scope="col">Queue</th><th scope="col">Status</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+<% end %>
