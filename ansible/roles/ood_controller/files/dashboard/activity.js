@@ -1,6 +1,7 @@
 // Use OOD's read-only Active Jobs feed. Mutating actions stay on the native page.
 (() => {
   "use strict";
+  const jobIds = new Intl.Collator("en", { numeric: true });
   const shortName = name => String(name).replace(/^epic-cluster-compute-([\w-]+)$/, (_, id) => id.toUpperCase());
 
   function duration(seconds) {
@@ -27,7 +28,10 @@
       if (!Array.isArray(result.data) || result.errors?.length) throw new Error("Incomplete job data");
       // OOD 4.2 streams batches of up to 3000 jobs. Check ownership again
       // here so an unexpected filter change cannot mix users in this view.
-      const jobs = result.data.flat().filter(job => job.username === panel.dataset.owner);
+      // Sort across batches, including numeric array indexes such as 42_2 and 42_10.
+      const jobs = result.data.flat()
+        .filter(job => job.username === panel.dataset.owner)
+        .sort((a, b) => jobIds.compare(a.pbsid, b.pbsid));
       const body = document.createElement("tbody");
       for (const job of jobs) {
         const row = body.insertRow();

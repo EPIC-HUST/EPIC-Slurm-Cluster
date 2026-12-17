@@ -58,8 +58,16 @@
 [data-bs-theme="dark"] .footer-logo { background: #f5f7f9; border-radius: 4px; padding: 4px }
 [data-bs-theme="dark"] #main_container :is(.bg-white,.bg-light) { background-color: var(--epic-panel) !important }
 [data-bs-theme="dark"] #main_container .alert-danger a:not(.btn) { color: #96caff }
-[data-bs-theme="dark"] #main_container pre { background-color: var(--epic-panel); color: var(--epic-ink) }
-[data-bs-theme="dark"] #main_container .breadcrumb { background-color: var(--epic-panel) }
+/* OOD extends Bootstrap's !important bg-light onto pre. Keep Ace independent. */
+[data-bs-theme="dark"] #main_container pre:not(#editor),
+[data-bs-theme="dark"] #main_container > nav,
+[data-bs-theme="dark"] #main_container nav[aria-label="Interactive Apps Menu"],
+[data-bs-theme="dark"] #main_container :is(.breadcrumb-wrapper, .breadcrumb),
+[data-bs-theme="dark"] #main_container nav .list-group-flush > p {
+  background-color: var(--epic-panel) !important;
+  color: var(--epic-ink);
+  border-color: var(--epic-line);
+}
 [data-bs-theme="dark"] #main_container .app-launcher img.app-icon {
   background-color: #f5f7f9;
   border-radius: 6px;
