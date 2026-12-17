@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>用户管理 · EPIC</title>
+  <link rel="stylesheet" href="/pun/sys/epic_users/ui.css">
+  <script defer src="/pun/sys/epic_users/ui.js"></script>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v2M16 4a4 4 0 0 1 0 8m2 2q4 1 4 6"/></symbol>
+  <symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l3 2"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="refreshIcon" viewBox="0 0 24 24"><path d="M20 8a9 9 0 0 0-16-1M20 3v6h-6M4 16a9 9 0 0 0 16 1M4 21v-6h6"/></symbol>
+  <symbol id="next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="out" viewBox="0 0 24 24"><path d="M11 5H5v14h14v-6M14 3h7v7M11 13 21 3"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H3v13h2"/></symbol>
+</svg>
+<header class="top">
+  <div class="wrap">
+    <div class="brand">
+      <svg viewBox="0 0 36 36" aria-hidden="true"><path fill="#147a72" d="M3 4h31l-6 8H3zM3 15h23l-6 8H3zM3 26h15l-6 7H3z"/></svg>EPIC
+    </div>
+    <nav aria-label="管理页面">
+      <button data-view="directory" aria-current="page"><svg><use href="#users"/></svg>用户目录</button>
+      <button data-view="pending"><svg><use href="#layers"/></svg>待部署<span id="count"></span></button>
+      <button data-view="history"><svg><use href="#clock"/></svg>操作历史</button>
+    </nav>
+    <a href="/pun/sys/dashboard">返回 OOD <svg><use href="#out"/></svg></a>
+    <div id="identity"></div>
+  </div>
+</header>
+<main class="wrap">
+  <div class="heading">
+    <div><h1 id="title">用户管理</h1><div id="meta">正在读取控制节点清单…</div></div>
+    <div class="actions">
+      <button id="refresh" aria-label="刷新清单" title="刷新清单"><svg><use href="#refreshIcon"/></svg></button>
+      <button id="add" class="primary" disabled><svg><use href="#plus"/></svg>新增用户</button>
+    </div>
+  </div>
+  <div id="error" class="error" role="alert" hidden></div>
+  <section id="directory" class="panel" hidden>
+    <div id="statuses" class="tabs" aria-label="按状态筛选"></div>
+    <div class="toolbar">
+      <label class="search"><svg><use href="#search"/></svg><input id="query" type="search" placeholder="搜索用户名或 UID" aria-label="搜索用户名或 UID"></label>
+      <select id="group" aria-label="Linux 用户组"></select>
+      <select id="account" aria-label="Slurm 账户"></select>
+      <select id="host" aria-label="计算节点"></select>
+      <select id="right" aria-label="节点授权"></select>
+      <button class="plain" id="reset">重置</button>
+    </div>
+    <div class="scroll"><table><thead id="columns"></thead><tbody id="rows"></tbody></table></div>
+    <div id="empty" class="empty" hidden>没有匹配的用户，请调整筛选条件。</div>
+    <footer><span id="range"></span><div class="actions">
+      <button id="prev" aria-label="上一页"><svg><use href="#next"/></svg></button>
+      <span id="pages"></span>
+      <button id="nextPage" aria-label="下一页"><svg><use href="#next"/></svg></button>
+    </div></footer>
+  </section>
+  <section id="pending" hidden></section>
+  <section id="history" class="panel" hidden></section>
+</main>
+<dialog id="drawer" aria-labelledby="drawerTitle">
+  <form id="editor">
+    <header><h2 id="drawerTitle"></h2><button type="button" data-close aria-label="关闭"><svg><use href="#close"/></svg></button></header>
+    <div id="fields"></div>
+    <div id="formError" class="error" role="alert" hidden></div>
+    <footer id="buttons"></footer>
+  </form>
+</dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

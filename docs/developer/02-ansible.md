@@ -78,7 +78,7 @@ sudo /usr/bin/python3 -I tools/epic_user.py apply --full
 
 迁移保留原有 SSH 列表，并一次性展开分区授权。用户或 Account 命中允许列表即可提交，拒绝列表优先。只有在已核对线上身份、密钥和 Slurm 关联与旧清单一致时，才可在首次 `init` 指定 `--adopt` 将旧清单作为基线，省略首次全量部署。初始化拒绝覆盖现有清单。只读检查不会推进基线。
 
-完成初始化后按[管理员权限收敛](06-superadmin.md)检查并运行 `administrators.yml`，安装 `/usr/local/sbin/epic-user` 和 sudoers 入口。该工作包还会同步管理员组和 Slurm 管理员权限。命令由 sudo 调用，清单目录归 root，业务管理员没有直接写权限。部署仓库及其上级目录不能授予业务管理员写权限。业务管理员不能用此工具改管理员记录，管理员名单仍在 `administrators.yml` 维护。该角色同时安装并启动每日到期检查，不安装 OOD 管理应用或全量同步定时器。
+完成初始化后按[管理员权限收敛](06-superadmin.md)检查并运行 `administrators.yml`，安装 `/usr/local/sbin/epic-user` 和 sudoers 入口。该工作包还会同步管理员组和 Slurm 管理员权限。命令由 sudo 调用，清单目录归 root，业务管理员没有直接写权限。部署仓库及其上级目录不能授予业务管理员写权限。业务管理员不能用此工具改管理员记录，管理员名单仍在 `administrators.yml` 维护。该角色还会安装 [OOD 用户管理页面](06-superadmin.md#epic-user-ui)和每日到期检查，不配置全量同步定时器。
 
 ### 保存与部署
 

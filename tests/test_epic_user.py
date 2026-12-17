@@ -16,6 +16,8 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import epic_user as cli
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps/epic_users"))
+import passenger_wsgi as ui
 
 
 class RegistryPermissionTests(unittest.TestCase):
@@ -385,12 +387,80 @@ class RegistryTests(unittest.TestCase):
         """The CLI is the sole operator entry point, even during migration."""
         path = cli.ANSIBLE / "roles/cluster_operator/templates/epic-operators.sudoers.j2"
         rules = [line for line in path.read_text().splitlines() if line and not line.startswith("#")]
+        edits = ", ".join("/usr/local/sbin/epic-user " + action + " --revision *"
+                          for action in ("add", "edit", "renew", "disable", "enable"))
         self.assertEqual(rules, [
             "Defaults:%epic-operators !setenv",
             "Cmnd_Alias EPIC_USERS = /usr/local/sbin/epic-user",
             "%epic-operators ALL=(root) NOPASSWD: EPIC_USERS",
             "%epic-superadmins ALL=(ALL:ALL) ALL",
+            "Cmnd_Alias EPIC_USER_EDITS = " + edits,
+            "%epic-superadmins ALL=(root) NOPASSWD: EPIC_USER_EDITS",
         ])
+
+    def test_web_edits_pin_the_revision_inside_the_lock(self):
+        """A competing edit must not be overwritten even after the web preflight."""
+        data = cli.read_yaml(self.root / "registry.yml")
+        access = {self.a: ["ssh"], self.b: ["slurm"], self.c: []}
+        body = dict(action="add", name="visitor", uid=10999, account="epic-rl",
+                    groups=["EPIC-RL", "CGCL"], validity=90, access=access, revision=1)
+        self.cli(*ui.command(body, self.policy, data))
+        created = json.loads(self.cli("show", "visitor"))
+        self.assertEqual(created["groups"], body["groups"])
+        self.assertEqual(created["access"], {self.a: ["ssh"], self.b: ["slurm"]})
+        self.assertIsNotNone(created["expires_at"])
+        for action in ("edit", "renew", "disable", "enable"):
+            args = dict(action=action, name="alice", revision=1)
+            if action == "edit":
+                args.update(groups=[], account="cgcl", access=access)
+            if action == "renew":
+                args.update(validity="permanent")
+            with self.subTest(action=action), self.assertRaisesRegex(ValueError, "revision changed"):
+                self.cli(*ui.command(args, self.policy, data))
+        overview = ui.overview(self.root, self.policy, "operator", "epic-operators")
+        self.assertEqual((overview["revision"], overview["applied"]), (2, 1))
+        self.assertEqual(list(overview["changes"]), ["visitor"])
+        self.assertEqual(overview["history"][0]["action"], "add")
+        with patch.dict("os.environ", {"SUDO_USER": "administrator"}):
+            with self.assertRaisesRegex(ValueError, "protected"):
+                self.cli("edit", "--revision", "2", sorted(self.policy.protected)[0], "--groups", "")
+
+    @patch("passenger_wsgi.subprocess.run")
+    def test_web_save_is_limited_to_ordinary_users_and_same_origin(self, process):
+        """No deployment, raw arguments, admin edits or cross-origin writes."""
+        def send(body, site="same-origin"):
+            raw = json.dumps(body).encode()
+            env = {"wsgi.input": io.BytesIO(raw), "HTTP_X_EPIC_USER": "registry",
+                   "HTTP_SEC_FETCH_SITE": site, "CONTENT_TYPE": "application/json",
+                   "CONTENT_LENGTH": str(len(raw))}
+            with patch.object(cli, "REGISTRY", self.root):
+                return ui.save(env, self.policy)
+
+        body = dict(action="disable", name="alice", revision=1)
+        with self.assertRaises(PermissionError):
+            send(body, "cross-site")
+        for override in (dict(name=sorted(self.policy.protected)[0]), dict(name="--help"),
+                         dict(action="apply"), dict(action="ood-passwd"), dict(argv=["--full"])):
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                send({**body, **override})
+        self.assertEqual(send(dict(body, revision=0))[0], "409 Conflict")
+        process.assert_not_called()
+        process.return_value.returncode = 0
+        self.assertEqual(send(body)[0], "200 OK")
+        self.assertEqual(process.call_args.args[0], [
+            "/usr/bin/sudo", "-n", "--", "/usr/local/sbin/epic-user",
+            "disable", "--revision", "1", "alice",
+        ])
+
+    @patch("passenger_wsgi.administrator", side_effect=PermissionError)
+    def test_ood_denies_unprivileged_requests(self, actor):
+        """Spoofing a header must not bypass the PUN identity check."""
+        for method, query in (("GET", ""), ("GET", "state"), ("POST", "save")):
+            status = []
+            ui.application({"REQUEST_METHOD": method, "QUERY_STRING": query,
+                            "REMOTE_USER": "administrator"},
+                           lambda code, headers: status.append(code))
+            self.assertEqual(status, ["403 Forbidden"])
 
     def test_operator_cannot_edit_admin(self):
         with patch.dict("os.environ", {"SUDO_USER": "operator"}):

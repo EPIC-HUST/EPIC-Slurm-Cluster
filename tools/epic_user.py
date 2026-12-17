@@ -577,6 +577,8 @@ def parser():
         if action != "show":
             effects += " 仅保存清单，检查并执行 apply 后生效。"
         sub = command(action, summary, effects, example)
+        if action != "show":
+            sub.add_argument("--revision", type=int, help="仅在清单版本未变化时保存，限普通用户")
         sub.add_argument("name", help="Linux 用户名")
         if action in ("add", "renew"):
             validity = sub.add_mutually_exclusive_group(required=action == "renew")
@@ -624,8 +626,12 @@ def run(args, root, ansible):
     if action == "init":
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
     require(root.is_dir() and not root.is_symlink(), "expected an initialized registry directory")
+    pinned_edit = action != "apply" and getattr(args, "revision", None) is not None
     with (root / "lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if pinned_edit else 0))
+        except BlockingIOError:
+            raise ValueError("registry busy; retry after deployment") from None
         if action == "migrate":
             convert_registry(root, policy, args.check)
             return
@@ -717,6 +723,10 @@ def run(args, root, ansible):
             if action != "plan":
                 deploy(root, ansible, data, work, action == "check" or (automatic and args.check))
         else:
+            if pinned_edit:
+                # The non-interactive sudo rule must not allow editing administrators.
+                require(args.name not in policy.protected, "administrator identities are protected")
+                require(args.revision == data["revision"], "revision changed; reload before editing")
             before = copy.deepcopy(users.get(args.name))
             edit(args, data, policy, day)
             policy.validate(data)

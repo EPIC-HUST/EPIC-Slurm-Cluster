@@ -100,6 +100,11 @@
     group: root
     mode: "0440"
     validate: /usr/sbin/visudo -cf %s
+  tags: [epic_user_ui]
+
+- name: Publish the controller-only OOD user manager
+  ansible.builtin.import_tasks: user_ui.yml
+  tags: [epic_user_ui]
 
 - name: Grant declared superadministrators full Slurm authority
   ansible.builtin.command:

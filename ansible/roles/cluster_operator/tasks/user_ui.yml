@@ -1,0 +1,76 @@
+---
+# This application is private. Do not publish it through the public IAPP list.
+- name: Create the private OOD user application
+  ansible.builtin.file:
+    path: "{{ ood_application_deploy_root }}/epic_users"
+    state: directory
+    owner: root
+    group: epic-operators
+    mode: "0750"
+
+- name: Inspect the application access ACL
+  ansible.builtin.command:
+    argv: [/usr/bin/getfacl, -cp, "{{ ood_application_deploy_root }}/epic_users"]
+  register: epic_users_acl
+  check_mode: false
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Allow both administrator groups to open the application
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/setfacl
+      - --set
+      - "u::rwx,g::r-x,g:epic-superadmins:r-x,m::r-x,o::---"
+      - "{{ ood_application_deploy_root }}/epic_users"
+  when:
+    - not ansible_check_mode
+    - epic_users_acl.stdout_lines != ['user::rwx', 'group::r-x', 'group:epic-superadmins:r-x', 'mask::r-x', 'other::---']
+  changed_when: true
+
+- name: Create Passenger application directories
+  ansible.builtin.file:
+    path: "{{ ood_application_deploy_root }}/epic_users/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [public, bin, tmp]
+
+- name: Install the EPIC user interface
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../apps/epic_users/{{ item }}"
+    dest: "{{ ood_application_deploy_root }}/epic_users/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [manifest.yml, passenger_wsgi.py, index.html, public/ui.css, public/ui.js]
+  register: epic_users_files
+
+- name: Use system Python and the same policy module as the CLI
+  ansible.builtin.file:
+    src: "{{ item.src }}"
+    dest: "{{ ood_application_deploy_root }}/epic_users/{{ item.dest }}"
+    state: link
+  loop:
+    - src: /usr/bin/python3
+      dest: bin/python
+    - src: "{{ epic_deployment_repository }}/tools/epic_user.py"
+      dest: epic_user.py
+  register: epic_users_links
+
+- name: Request a restart of only this Passenger application
+  ansible.builtin.file:
+    path: "{{ ood_application_deploy_root }}/epic_users/tmp/restart.txt"
+    state: touch
+    owner: root
+    group: root
+    mode: "0644"
+  when: epic_users_files.changed or epic_users_links.changed
+
+- name: Register the private application with Open OnDemand
+  ansible.builtin.file:
+    src: "{{ ood_application_deploy_root }}/epic_users"
+    dest: /var/www/ood/apps/sys/epic_users
+    state: link
+    force: "{{ ansible_check_mode }}"

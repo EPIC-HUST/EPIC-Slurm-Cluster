@@ -5,3 +5,7 @@ Cmnd_Alias EPIC_USERS = /usr/local/sbin/epic-user
 %epic-operators ALL=(root) NOPASSWD: EPIC_USERS
 
 %epic-superadmins ALL=(ALL:ALL) ALL
+
+# Passenger has no terminal. Limit the extra non-interactive grant to pinned edits.
+Cmnd_Alias EPIC_USER_EDITS = /usr/local/sbin/epic-user add --revision *, /usr/local/sbin/epic-user edit --revision *, /usr/local/sbin/epic-user renew --revision *, /usr/local/sbin/epic-user disable --revision *, /usr/local/sbin/epic-user enable --revision *
+%epic-superadmins ALL=(root) NOPASSWD: EPIC_USER_EDITS
