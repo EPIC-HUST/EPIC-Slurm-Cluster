@@ -65,19 +65,121 @@ def read_yaml(path):
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
-def write_json(path, data):
-    """Replace a complete file on the same filesystem."""
-    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as stream:
+def reader_acl(*paths, check=False):
+    """Replace access ACLs, including the mask, without granting the owning group access."""
+    for path in paths:
+        require(not path.is_symlink() and (path.is_dir() or path.is_file()),
+                f"unexpected registry path: {path}")
+        require(path.stat().st_uid == os.geteuid(), f"unexpected registry owner: {path}")
+    for directory, owner, readers in [(True, "rwx", "r-x"), (False, "rw-", "r--")]:
+        targets = [str(p) for p in paths if p.is_dir() == directory]
+        acl = (f"u::{owner},g::---,g:epic-operators:{readers},"
+               f"g:epic-superadmins:{readers},m::{readers},o::---")
+        for start in range(0, len(targets), 128):
+            cmd = ["/usr/bin/setfacl"]
+            if check:
+                cmd.append("--test")
+            subprocess.run([*cmd, "--set", acl, "--", *targets[start:start + 128]],
+                           check=True, stdout=subprocess.DEVNULL)
+
+
+def yaml_text(data):
+    """Keep ISO dates as strings and preserve the order of the registry fields."""
+    return yaml.safe_dump(data, allow_unicode=True, sort_keys=False, explicit_start=True)
+
+
+def write_yaml(path, data, *, private=False):
+    """Apply ACLs to a new inode before atomically publishing it."""
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8",
+                                     delete=False) as stream:
         temp = Path(stream.name)
         try:
-            json.dump(data, stream, indent=2, sort_keys=True)
-            stream.write("\n")
+            stream.write(yaml_text(data))
             stream.flush()
+            if not private:
+                reader_acl(temp)
             os.fsync(stream.fileno())
-        except Exception:
+            os.replace(temp, path)
+        finally:
             temp.unlink(missing_ok=True)
-            raise
-    os.replace(temp, path)
+
+
+def snapshot_dir(root):
+    """Create a browsable archive even under the service's restrictive umask."""
+    directory = root / "snapshots"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    reader_acl(directory)
+    return directory
+
+
+STATE_FILES = ("registry", "applied", "inflight", "expiry-inflight")
+
+
+def registry_paths(root, extension):
+    """Only include known state, never unrelated files or temporary requests."""
+    files = [root / f"{name}.{extension}" for name in STATE_FILES]
+    return [path for path in files if path.exists()] + sorted(
+        (root / "snapshots").glob(f"*.{extension}"))
+
+
+def convert_registry(root, policy, check):
+    """Preflight the entire conversion, resume identical partial copies and archive originals."""
+    backup = root.with_name(root.name + "-json-backup")
+    sources = registry_paths(root, "json")
+    require((root / "registry.json").exists() or (root / "registry.yml").exists(),
+            "no initialized registry to migrate")
+    require(not (root / "snapshots").is_symlink() and not backup.is_symlink(),
+            "unexpected symlink in registry layout")
+    for source in sources:
+        require(source.is_file() and not source.is_symlink(), f"unexpected file: {source}")
+        target = source.with_suffix(".yml")
+        archived = backup / source.relative_to(root)
+        require(not archived.exists() and not archived.is_symlink(), f"backup exists: {archived}")
+        value = json.loads(source.read_text(encoding="utf-8"))
+        require(isinstance(value, dict), f"invalid JSON object: {source}")
+        if source.stem in ("registry", "applied"):
+            policy.validate(copy.deepcopy(value))
+        require(yaml.safe_load(yaml_text(value)) == value, f"cannot round-trip {source}")
+        require(not target.is_symlink() and (not target.exists() or read_yaml(target) == value),
+                f"conflicting YAML already exists: {target}")
+    existing = registry_paths(root, "yml")
+    for path in existing:
+        if path.stem in ("registry", "applied"):
+            policy.validate(read_yaml(path))
+    history = root / "history.jsonl"
+    readers = [root, *existing]
+    if history.exists():
+        readers.append(history)
+    if (root / "snapshots").exists():
+        readers.append(root / "snapshots")
+    reader_acl(*readers, check=True)
+    if check:
+        print(f"Would convert {len(sources)} JSON files and refresh administrator read access.")
+        return
+    snapshot_dir(root)
+    if sources:
+        backup.mkdir(mode=0o700, exist_ok=True)
+        require(backup.stat().st_uid == os.geteuid(), f"unexpected backup owner: {backup}")
+        backup.chmod(0o700)
+        old_snapshots = backup / "snapshots"
+        require(not old_snapshots.is_symlink(), "invalid backup directory")
+        old_snapshots.mkdir(mode=0o700, exist_ok=True)
+        # Do not retire any JSON before all YAML copies have been verified.
+        for source in sources:
+            target = source.with_suffix(".yml")
+            value = json.loads(source.read_text(encoding="utf-8"))
+            if not target.exists():
+                write_yaml(target, value)
+            require(read_yaml(target) == value, f"verification failed: {target}")
+    files = registry_paths(root, "yml")
+    reader_acl(*files, *([history] if history.exists() else []))
+    for source in sources:
+        source.rename(backup / source.relative_to(root))
+    reader_acl(root)
+    if sources:
+        audit(root, "migrate", files=len(sources), backup=str(backup))
+        print(f"Archived {len(sources)} JSON files under {backup}")
+    print("YAML registry ready. Administrator read access refreshed.")
 
 
 def require(condition, message):
@@ -297,7 +399,9 @@ def audit(root, command, **fields):
     """Record who requested a change and what was changed."""
     event = dict(time=dt.datetime.now(dt.timezone.utc).isoformat(),
                  actor=os.environ.get("SUDO_USER", "root"), action=command, **fields)
-    with (root / "history.jsonl").open("a") as stream:
+    history = root / "history.jsonl"
+    with history.open("a", encoding="utf-8") as stream:
+        reader_acl(history)
         print(json.dumps(event), file=stream)
 
 
@@ -317,17 +421,17 @@ def verify_local_user(user):
 def ood_password(root, policy, users, name, day):
     """Let htpasswd prompt directly. Never accept password text in CLI arguments."""
     require(name not in policy.protected and name in users, "expected an ordinary registered user")
-    applied = json.loads((root / "applied.json").read_text())
+    applied = read_yaml(root / "applied.yml")
     policy.validate(applied)
     deployed = by_name(applied["cluster_users"]).get(name)
     require(deployed and deployed["uid"] == users[name]["uid"], "deploy this identity first")
     for user in (deployed, users[name]):
         require(status(user, day) not in ("disabled", "expired"), "account is disabled or expired")
     require(name not in applied.get("expired_users", []), "deploy the renewal first")
-    for filename in ("inflight.json", "expiry-inflight.json"):
+    for filename in ("inflight.yml", "expiry-inflight.yml"):
         pending = root / filename
         if pending.exists():
-            work = json.loads(pending.read_text())
+            work = read_yaml(pending)
             require(name not in work["ssh"].get(policy.controller, []),
                     "finish the interrupted deployment first")
     verify_local_user(deployed)
@@ -346,12 +450,12 @@ def deploy(root, ansible, data, work, check):
     if not any(work[k] for k in ("slurm", "identity", "ssh", "quota")):
         print("No runnable changes.")
         return
-    retry = root / ("expiry-inflight.json" if work["automatic"] else "inflight.json")
+    retry = root / ("expiry-inflight.yml" if work["automatic"] else "inflight.yml")
     if not check:
-        write_json(retry, work)
+        write_yaml(retry, work)
     with tempfile.TemporaryDirectory(dir=root) as directory:
-        request = Path(directory) / "request.json"
-        write_json(request, {"epic_registry": data, "epic_plan": work})
+        request = Path(directory) / "request.yml"
+        write_yaml(request, {"epic_registry": data, "epic_plan": work}, private=True)
         cmd = ["/usr/bin/ansible-playbook", "playbooks/user_onboarding.yml",
                "--extra-vars", "@" + str(request)]
         if check:
@@ -364,15 +468,15 @@ def deploy(root, ansible, data, work, check):
             audit(root, "check-failed" if check else "apply-failed", revision=data["revision"])
             raise
     if not check:
-        (root / "snapshots").mkdir(exist_ok=True)
+        snapshot_dir(root)
         suffix = "-expiry-" + today().isoformat() if work["automatic"] else ""
-        write_json(root / "snapshots" / f"{data['revision']}{suffix}.json", data)
+        write_yaml(root / "snapshots" / f"{data['revision']}{suffix}.yml", data)
         delayed = {name for names in work["pending"]["identity"].values() for name in names}
-        write_json(root / "applied.json", dict(data, pending=work["pending"],
+        write_yaml(root / "applied.yml", dict(data, pending=work["pending"],
                                                clear_dates=sorted(delayed.intersection(work["clear_dates"]))))
         retry.unlink()
         if not work["automatic"]:
-            (root / "expiry-inflight.json").unlink(missing_ok=True)
+            (root / "expiry-inflight.yml").unlink(missing_ok=True)
         audit(root, "expire" if work["automatic"] else "apply", revision=data["revision"],
               pending=work["pending"], freeze=work["freeze"], thaw=work["thaw"])
 
@@ -394,46 +498,114 @@ def changes(data, applied):
 
 
 def parser():
-    """Describe controller commands without exposing arbitrary Ansible arguments."""
-    cli = argparse.ArgumentParser(prog="epic-user", description=__doc__)
-    commands = cli.add_subparsers(dest="command", required=True)
-    init = commands.add_parser("init", help="import pre-migration vars once")
-    init.add_argument("legacy_dir", type=Path)
-    init.add_argument("--adopt", action="store_true", help="use verified import as deployment baseline")
-    listing = commands.add_parser("list")
-    listing.add_argument("--group")
-    listing.add_argument("--account")
-    listing.add_argument("--host")
-    listing.add_argument("--right", choices=RIGHTS)
+    """Explain permissions, side effects and concrete command examples at every level."""
+    cli = argparse.ArgumentParser(
+        prog="epic-user",
+        description="从控制节点管理 EPIC 用户、主机权限和账户有效期。",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""权限
+  两类管理员均可直接查看 /srv/epic/registry/ 下的 YAML 和操作日志。
+  使用 sudo 运行管理命令。init 和 migrate 仅限超级管理员。
+  业务管理员只能修改普通用户，管理员名单由超级管理员通过 Ansible 维护。
+
+常用流程
+  sudo epic-user list --group EPIC-RL
+  sudo epic-user show visitor
+  sudo epic-user plan
+  sudo epic-user check
+  sudo epic-user apply --revision 12
+
+编辑先保存到清单，apply 才会部署。ood-passwd 和 expire 可立即生效。
+运行 epic-user <命令> --help 查看参数、权限及示例。""",
+    )
+    commands = cli.add_subparsers(dest="command", title="命令", metavar="COMMAND", required=True)
+
+    def command(name, summary, effects, example, *, admin_only=False):
+        """Build consistent subcommand help with a permission note and an example."""
+        role = "仅超级管理员" if admin_only else "业务管理员和超级管理员"
+        return commands.add_parser(
+            name, help=summary, description=f"{summary}\n\n{effects}",
+            formatter_class=argparse.RawDescriptionHelpFormatter,
+            epilog=f"执行权限  {role}\n示例      sudo epic-user {name} {example}".rstrip(),
+        )
+
+    init = command("init", "首次导入旧版 Ansible 清单",
+                   "读取同一版本的 users.yml 和 slurm_partitions.yml。已有清单时拒绝覆盖。"
+                   "已初始化的 JSON 清单请改用 migrate。", "/root/epic-legacy", admin_only=True)
+    init.add_argument("legacy_dir", type=Path, help="包含两份旧 YAML 的备份目录")
+    init.add_argument("--adopt", action="store_true",
+                      help="将已核实与线上一致的配置标为已部署，跳过首次全量同步")
+    migration = command("migrate", "将现有 JSON 清单转换为 YAML 并校准只读权限",
+                        "保留版本号、待部署记录和历史快照。原 JSON 移至相邻的私有备份目录。"
+                        "已有 YAML 时可重跑校准权限。不执行 Ansible。", "--check", admin_only=True)
+    migration.add_argument("--check", action="store_true", help="预检文件、冲突及管理员组 ACL，不变更清单")
+
+    listing = command("list", "列出期望清单中的用户", "各筛选条件取交集。结果不代表线上已经生效。",
+                      "--group EPIC-RL --right slurm --host epic-cluster-compute-rtx4070-01")
+    listing.add_argument("--group", help="Linux 附加组名，区分大小写")
+    listing.add_argument("--account", help="Slurm 记账账户名")
+    listing.add_argument("--host", help="完整计算节点名，可搭配 --right 使用")
+    listing.add_argument("--right", choices=RIGHTS, help="仅显示具有该权限的有效用户")
     dates = listing.add_mutually_exclusive_group()
-    dates.add_argument("--expired", action="store_true")
-    dates.add_argument("--expiring", type=int, metavar="DAYS")
-    expire = commands.add_parser("expire", help="enforce only previously deployed expiration dates")
-    expire.add_argument("--check", action="store_true")
-    expire.add_argument("--defer", action="append", default=[], metavar="COMPUTE_HOST")
-    commands.add_parser("history").add_argument("--last", type=int, default=20)
-    commands.add_parser("validate")
-    commands.add_parser("ood-passwd", help="interactively set an active ordinary user's OOD password").add_argument("name")
-    for action in ("show", "add", "edit", "enable", "disable", "renew"):
-        sub = commands.add_parser(action)
-        sub.add_argument("name")
+    dates.add_argument("--expired", action="store_true", help="仅显示已自然到期的账户")
+    dates.add_argument("--expiring", type=int, metavar="DAYS", help="未来指定天数内到期的有效账户")
+
+    expire = command("expire", "处理已部署清单中到期的账户",
+                     "立即回收访问、移除 OOD 密码并取消仍在排队的作业，保留正在运行的作业。"
+                     "未部署的续期不会生效。", "--check")
+    expire.add_argument("--check", action="store_true", help="预览回收范围，不写入账户或取消作业")
+    defer_help = "延后指定计算节点的本地操作，可重复。控制节点的授权仍会处理"
+    expire.add_argument("--defer", action="append", default=[], metavar="COMPUTE_HOST", help=defer_help)
+    history = command("history", "查看最近的操作记录", "按时间顺序输出 JSONL 记录。", "--last 5")
+    history.add_argument("--last", type=int, default=20, help="显示最后 N 条记录，默认 20")
+    command("validate", "校验用户清单", "检查身份、权限、日期和引用，不连接计算节点。", "")
+    passwd = command("ood-passwd", "交互式设置普通用户的 OOD 密码",
+                     "只允许已部署且有效的普通账户。立即生效，密码由终端提示输入。", "visitor")
+    passwd.add_argument("name", help="目标普通用户的 Linux 用户名")
+
+    edits = {
+        "show": ("查看单个用户", "显示已保存的授权和当前状态，不修改清单。", "visitor"),
+        "add": ("创建普通用户记录", "默认永久有效，未列出的计算节点不授权。",
+                "visitor --uid 10901 --account epic-rl --groups EPIC-RL --valid-days 90"),
+        "edit": ("修改用户授权或组织", "未指定的字段和主机保持原值。",
+                 "visitor --access epic-cluster-compute-rtx4070-01=ssh,slurm"),
+        "disable": ("人工停用账户", "部署后撤销登录和分区权限，保留数据和 UID。不能停用管理员。活动作业可能阻止撤销。", "visitor"),
+        "enable": ("恢复人工停用的账户", "不会延长有效期。恢复后需另行设置 OOD 密码。", "visitor"),
+        "renew": ("调整用户有效期", "不会解除人工停用。管理员账户必须永久有效。", "visitor --days 90"),
+    }
+    for action, (summary, effects, example) in edits.items():
+        if action != "show":
+            effects += " 仅保存清单，检查并执行 apply 后生效。"
+        sub = command(action, summary, effects, example)
+        sub.add_argument("name", help="Linux 用户名")
         if action in ("add", "renew"):
             validity = sub.add_mutually_exclusive_group(required=action == "renew")
-            validity.add_argument("--expires", metavar="YYYY-MM-DD")
-            validity.add_argument("--valid-days" if action == "add" else "--days", dest="days", type=int)
-            validity.add_argument("--permanent", action="store_true")
+            validity.add_argument("--expires", metavar="YYYY-MM-DD",
+                                  help="首个不可用日，按北京时间计算，须晚于今天")
+            validity.add_argument("--valid-days" if action == "add" else "--days",
+                                  dest="days", type=int, metavar="N",
+                                  help="从今天起有效 N 天" if action == "add"
+                                  else "从今天和原截止日中较晚的一天延长 N 天")
+            validity.add_argument("--permanent", action="store_true", help="设为永久有效")
         if action == "add":
-            sub.add_argument("--uid", type=int, required=True)
+            sub.add_argument("--uid", type=int, required=True, help="未使用的 10000–19999，私有 GID 与 UID 相同")
         if action in ("edit", "add"):
-            sub.add_argument("--account", required=action == "add")
-            sub.add_argument("--groups", help="comma-separated complete Linux group list")
-            sub.add_argument("--access", action="append", default=[], metavar="HOST=ssh,slurm|none")
-    for action in ("plan", "check", "apply"):
-        sub = commands.add_parser(action)
-        sub.add_argument("--full", action="store_true")
-        sub.add_argument("--defer", action="append", default=[], metavar="COMPUTE_HOST")
+            sub.add_argument("--account", required=action == "add", help="Slurm 记账账户，不自动授予分区权")
+            sub.add_argument("--groups", help="逗号分隔的完整 Linux 附加组列表，空字符串清空")
+            sub.add_argument("--access", action="append", default=[], metavar="HOST=RIGHTS",
+                             help="替换一台主机的全部授权，可重复。可用 ssh、slurm、ssh,slurm 或 none")
+    stages = {
+        "plan": ("预览配置差异和执行范围", "只比较清单与已部署快照，不连接节点。", ""),
+        "check": ("使用 Ansible 检查部署", "读取实际状态，不发布修改或推进基线。", "--full"),
+        "apply": ("部署清单并更新基线", "执行所有已保存的变更和重试任务，可能撤权或取消到期用户的排队作业。",
+                  "--revision 12"),
+    }
+    for action, (summary, effects, example) in stages.items():
+        sub = command(action, summary, effects, example)
+        sub.add_argument("--full", action="store_true", help="处理全部用户和主机，默认仅增量")
+        sub.add_argument("--defer", action="append", default=[], metavar="COMPUTE_HOST", help=defer_help)
         if action == "apply":
-            sub.add_argument("--revision", type=int, help="require the reviewed registry revision")
+            sub.add_argument("--revision", type=int, help="仅当当前版本与已审阅的 plan 版本相同时才部署")
     return cli
 
 
@@ -442,24 +614,32 @@ def run(args, root, ansible):
     import fcntl
 
     policy = Policy(ansible)
-    current = root / "registry.json"
-    baseline = root / "applied.json"
-    retry = root / "inflight.json"
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    current = root / "registry.yml"
+    baseline = root / "applied.yml"
+    retry = root / "inflight.yml"
+    action = args.command
+    if action in ("init", "migrate"):
+        require(os.environ.get("SUDO_USER", "root") in policy.superadmins,
+                "superadministrator only")
+    if action == "init":
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    require(root.is_dir() and not root.is_symlink(), "expected an initialized registry directory")
     with (root / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        action = args.command
+        if action == "migrate":
+            convert_registry(root, policy, args.check)
+            return
+        require(not registry_paths(root, "json"), "legacy JSON found: run sudo epic-user migrate")
         if action == "init":
-            require(os.environ.get("SUDO_USER", "root") in ("administrator", "root"),
-                    "bootstrap administrator only")
             require(not current.exists() and not baseline.exists(), "registry already initialized")
             data = migrate(args.legacy_dir, policy)
             policy.validate(data)
-            write_json(current, data)
+            reader_acl(root)
+            write_yaml(current, data)
             if args.adopt:
-                write_json(baseline, data)
-                (root / "snapshots").mkdir(exist_ok=True)
-                write_json(root / "snapshots/1.json", data)
+                write_yaml(baseline, data)
+                snapshot_dir(root)
+                write_yaml(root / "snapshots/1.yml", data)
             audit(root, action, adopted=args.adopt)
             print(f"Imported {len(data['cluster_users'])} users")
             return
@@ -469,7 +649,7 @@ def run(args, root, ansible):
         if automatic and not baseline.exists():
             print("No deployed registry.")
             return
-        data = json.loads((baseline if automatic else current).read_text())
+        data = read_yaml(baseline if automatic else current)
         policy.validate(data)
         users = by_name(data["cluster_users"])
         if action == "list":
@@ -510,12 +690,12 @@ def run(args, root, ansible):
         elif action in ("plan", "check", "apply", "expire"):
             if action == "apply" and args.revision is not None:
                 require(args.revision == data["revision"], "revision changed; review plan again")
-            applied = json.loads(baseline.read_text()) if baseline.exists() else None
+            applied = read_yaml(baseline) if baseline.exists() else None
             if applied:
                 policy.validate(applied)
             data.pop("pending", None)
             data["expired_users"] = sorted(n for n, u in users.items() if status(u, day) == "expired")
-            expiry_retry = root / "expiry-inflight.json"
+            expiry_retry = root / "expiry-inflight.yml"
             if automatic:
                 # A clock correction must never silently revive a frozen user.
                 data["expired_users"] = sorted(set(data["expired_users"]) |
@@ -526,10 +706,10 @@ def run(args, root, ansible):
                 # A failed manual run may have already replaced some credentials.
                 # Never redeploy it from a timer.
                 retry = expiry_retry
-            prior = json.loads(retry.read_text()) if retry.exists() else {}
+            prior = read_yaml(retry) if retry.exists() else {}
             if not automatic and expiry_retry.exists():
                 prior["freeze"] = sorted(set(prior.get("freeze", [])) |
-                                         set(json.loads(expiry_retry.read_text())["freeze"]))
+                                         set(read_yaml(expiry_retry)["freeze"]))
             work = plan(policy, data, applied, getattr(args, "full", False), args.defer,
                         prior, automatic)
             print(json.dumps(dict(revision=data["revision"], changes=changes(data, applied),
@@ -545,7 +725,7 @@ def run(args, root, ansible):
                 print("Unchanged")
                 return
             data["revision"] += 1
-            write_json(current, data)
+            write_yaml(current, data)
             audit(root, action, revision=data["revision"], before=before, after=after)
             print(f"Saved revision {data['revision']}. Run epic-user plan before apply.")
 

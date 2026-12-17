@@ -1,7 +1,7 @@
 ---
 # Standalone infrastructure plays use the last deployed registry. epic-user
 # pins one complete candidate revision via extra vars throughout onboarding.
-epic_registry: "{{ lookup('ansible.builtin.file', '/srv/epic/registry/applied.json') | from_json }}"
+epic_registry: "{{ lookup('ansible.builtin.file', '/srv/epic/registry/applied.yml') | from_yaml }}"
 cluster_users: "{{ epic_registry | epic_registry_users }}"
 access_groups: "{{ epic_registry.access_groups }}"
 

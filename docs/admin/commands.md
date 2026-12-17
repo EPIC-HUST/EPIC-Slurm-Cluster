@@ -11,6 +11,8 @@ nav_order: 3
 
 ## 查询和部署
 
+用 `epic-user --help` 查看全部命令，用 `epic-user edit --help` 查看单个命令的参数、权限、示例和生效时机。两类管理员均可[直接只读浏览清单和历史](users.md#查询与筛选)。
+
 ```bash
 sudo epic-user list
 sudo epic-user show exampleuser

@@ -4,6 +4,7 @@ import contextlib
 import datetime as dt
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -17,6 +18,44 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import epic_user as cli
 
 
+class RegistryPermissionTests(unittest.TestCase):
+    """Check actual filesystem ACLs on a provisioned controller without using live files."""
+
+    @unittest.skipUnless(Path("/usr/bin/setfacl").exists() and Path("/usr/bin/getfacl").exists(),
+                         "requires POSIX ACL tools")
+    def test_reader_acls_survive_atomic_replacement(self):
+        """Both named groups retain read access under the service umask."""
+        import grp
+
+        groups = ("epic-operators", "epic-superadmins")
+        for group in groups:
+            try:
+                grp.getgrnam(group)
+            except KeyError:
+                self.skipTest(f"requires {group}")
+        old = os.umask(0o077)
+        self.addCleanup(os.umask, old)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cli.reader_acl(root, check=True)
+            self.assertEqual(root.stat().st_mode & 0o777, 0o700)
+            cli.reader_acl(root)
+            archive = cli.snapshot_dir(root)
+            registry = root / "registry.yml"
+            cli.write_yaml(registry, {"revision": 1})
+            cli.write_yaml(registry, {"revision": 2})
+            cli.audit(root, "test")
+            for path in (root, archive, registry, root / "history.jsonl"):
+                rights = "r-x" if path.is_dir() else "r--"
+                self.assertEqual(path.stat().st_mode & 0o777, 0o750 if path.is_dir() else 0o640)
+                acl = subprocess.check_output(["/usr/bin/getfacl", "-cp", str(path)], text=True)
+                for group in groups:
+                    self.assertIn(f"group:{group}:{rights}", acl.splitlines())
+                self.assertIn("other::---", acl.splitlines())
+            cli.write_yaml(root / "request.yml", {}, private=True)
+            self.assertEqual((root / "request.yml").stat().st_mode & 0o777, 0o600)
+
+
 class RegistryTests(unittest.TestCase):
     """Exercise the command interface without writing to the live registry."""
 
@@ -24,7 +63,12 @@ class RegistryTests(unittest.TestCase):
         """Build a legacy manifest with exceptions for a disposable registry."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = Path(tmp.name) / "registry"
+        self.root.mkdir()
+        # Permission integration is checked separately on a controller with POSIX ACLs.
+        acl = patch("epic_user.reader_acl")
+        self.reader_acl = acl.start()
+        self.addCleanup(acl.stop)
         self.policy = cli.Policy(cli.ANSIBLE)
         self.ctl = self.policy.controller
         self.a, self.b, self.c = sorted(self.policy.compute)[:3]
@@ -54,6 +98,90 @@ class RegistryTests(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             cli.run(cli.parser().parse_args(words), self.root, cli.ANSIBLE)
         return out.getvalue()
+
+    def test_help_for_all_commands(self):
+        """Every command identifies the actor, options and an invocation."""
+        top = cli.parser().format_help()
+        self.assertIn("常用流程", top)
+        for command in ("init", "migrate", "list", "show", "history", "validate", "ood-passwd",
+                        "add", "edit", "disable", "enable", "renew", "expire", "plan", "check", "apply"):
+            with self.subTest(command=command):
+                self.assertIn(command, top)
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output), self.assertRaises(SystemExit) as stop:
+                    cli.parser().parse_args([command, "--help"])
+                self.assertEqual(stop.exception.code, 0)
+                self.assertIn("sudo epic-user " + command, output.getvalue())
+                role = "仅超级管理员" if command in ("init", "migrate") else "业务管理员和超级管理员"
+                self.assertIn(role, output.getvalue())
+                self.assertIn("--help", output.getvalue())
+
+    def test_superadmin_init_and_registry_migration(self):
+        """Both bootstrap and later format conversions accept named superadmins."""
+        with patch.dict("os.environ", {"SUDO_USER": sorted(self.policy.superadmins - {"administrator", "root"})[0]}):
+            with contextlib.redirect_stdout(io.StringIO()):
+                cli.run(cli.parser().parse_args(["init", str(self.root)]),
+                        self.root.parent / "fresh", cli.ANSIBLE)
+            self.cli("migrate", "--check")
+        with patch.dict("os.environ", {"SUDO_USER": sorted(self.policy.protected - self.policy.superadmins)[0]}):
+            for command in (["init", str(self.root)], ["migrate"]):
+                with self.assertRaisesRegex(ValueError, "superadministrator"):
+                    self.cli(*command)
+
+    def make_json_registry(self):
+        """Build a previous-release directory with drafts, retries and multiple snapshots."""
+        self.cli("renew", "alice", "--expires", "2099-07-01")
+        files = {path.relative_to(self.root): cli.read_yaml(path)
+                 for path in cli.registry_paths(self.root, "yml")}
+        files[Path("inflight.yml")] = {"identity": {self.b: ["bob"]}, "full": False}
+        files[Path("expiry-inflight.yml")] = {"freeze": ["alice"]}
+        files[Path("snapshots/2-expiry-2026-12-01.yml")] = files[Path("registry.yml")]
+        for name, data in files.items():
+            (self.root / name).with_suffix(".json").write_text(json.dumps(data))
+            (self.root / name).unlink(missing_ok=True)
+        return files
+
+    def test_json_upgrade_preserves_snapshots_and_retries(self):
+        """Dry runs do not publish anything. Conversion is repeatable after a partial copy."""
+        original = self.make_json_registry()
+        history = self.root / "history.jsonl"
+        audit = history.read_bytes()
+        with self.assertRaisesRegex(ValueError, "migrate"):
+            self.cli("init", str(self.root))
+        self.cli("migrate", "--check")
+        self.assertEqual(cli.registry_paths(self.root, "yml"), [])
+        self.assertEqual(history.read_bytes(), audit)
+        cli.write_yaml(self.root / "registry.yml", original[Path("registry.yml")])
+        self.cli("migrate")
+        for name, data in original.items():
+            self.assertEqual(cli.read_yaml(self.root / name), data)
+            backup = self.root.parent / "registry-json-backup" / name.with_suffix(".json")
+            self.assertEqual(json.loads(backup.read_text()), data)
+        self.assertEqual(cli.registry_paths(self.root, "json"), [])
+        self.assertTrue(history.read_bytes().startswith(audit))
+        self.assertEqual(json.loads(self.cli("show", "alice"))["expires_at"], "2099-07-01")
+        self.assertEqual(self.cli("migrate").count("Archived"), 0)
+        self.assertEqual(cli.read_yaml(self.root / "applied.yml")["revision"], 1)
+
+    def test_conflicting_copy_rejected_before_archival(self):
+        """Do not overwrite diverging files or continue with an ambiguous baseline."""
+        original = self.make_json_registry()
+        cli.write_yaml(self.root / "registry.yml", original[Path("applied.yml")])
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            self.cli("migrate")
+        self.assertFalse((self.root.parent / "registry-json-backup").exists())
+        self.assertEqual(len(cli.registry_paths(self.root, "json")), len(original))
+        with self.assertRaisesRegex(ValueError, "migrate"):
+            self.cli("apply")
+
+    def test_failed_acl_keeps_last_published_inode(self):
+        """Failure to grant read access cannot publish a partially prepared file."""
+        path = self.root / "registry.yml"
+        original = path.read_bytes()
+        self.reader_acl.side_effect = OSError("ACL setup failed")
+        with self.assertRaises(OSError):
+            self.cli("edit", "alice", "--groups", "CGCL")
+        self.assertEqual(path.read_bytes(), original)
 
     def test_migration(self):
         """Preserve explicit grants, denied-user precedence and separate SSH."""
@@ -102,7 +230,7 @@ class RegistryTests(unittest.TestCase):
     @patch("epic_user.today", return_value=dt.date(2028, 2, 28))
     def test_invalid_validity_does_not_publish(self, clock):
         """Protect administrative identities and reject ambiguous date inputs."""
-        before = (self.root / "registry.json").read_bytes()
+        before = (self.root / "registry.yml").read_bytes()
         for name, option, value in [
             ("alice", "--days", "0"), ("alice", "--expires", ""),
             ("alice", "--expires", "2028-02-28"), ("bob", "--expires", "2028-02-30"),
@@ -111,7 +239,7 @@ class RegistryTests(unittest.TestCase):
         ]:
             with self.subTest(value=value), self.assertRaises(ValueError):
                 self.cli("renew", name, option, value)
-        self.assertEqual(before, (self.root / "registry.json").read_bytes())
+        self.assertEqual(before, (self.root / "registry.yml").read_bytes())
 
     @patch("epic_user.today", return_value=dt.date(2028, 1, 1))
     @patch("epic_user.subprocess.run")
@@ -127,7 +255,7 @@ class RegistryTests(unittest.TestCase):
         clock.return_value = dt.date(2028, 1, 2)
         self.cli("expire", "--check")
         self.assertIn("--check", play.call_args.args[0])
-        self.assertNotIn("expired_users", json.loads((self.root / "registry.json").read_text()))
+        self.assertNotIn("expired_users", cli.read_yaml(self.root / "registry.yml"))
         work = json.loads(self.cli("expire"))
         self.assertEqual(work["freeze"], ["alice"])
         self.assertFalse(work["thaw"])
@@ -135,7 +263,7 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(work["identity"][self.ctl], ["alice"])
         self.assertNotIn(self.a, work["identity"])
         self.assertEqual(work["pending"]["ssh"][self.a], ["alice"])
-        applied = json.loads((self.root / "applied.json").read_text())
+        applied = cli.read_yaml(self.root / "applied.yml")
         self.assertEqual(applied["expired_users"], ["alice"])
         deployed = cli.by_name(applied["cluster_users"])
         self.assertNotIn("newuser", deployed)
@@ -162,7 +290,7 @@ class RegistryTests(unittest.TestCase):
         work = json.loads(self.cli("expire"))
         self.assertEqual(work["freeze"], ["alice"])
         self.assertNotIn("bob", self.cli("list", "--expired"))
-        self.assertFalse((self.root / "expiry-inflight.json").exists())
+        self.assertFalse((self.root / "expiry-inflight.yml").exists())
         self.cli("renew", "bob", "--permanent")
         self.assertEqual(json.loads(self.cli("show", "bob"))["status"], "disabled")
 
@@ -176,7 +304,7 @@ class RegistryTests(unittest.TestCase):
         play.side_effect = subprocess.CalledProcessError(2, "ansible-playbook")
         with self.assertRaises(subprocess.CalledProcessError):
             self.cli("expire")
-        self.assertTrue((self.root / "expiry-inflight.json").exists())
+        self.assertTrue((self.root / "expiry-inflight.yml").exists())
         self.assertEqual(json.loads(self.cli("plan"))["freeze"], ["alice"])
         self.cli("renew", "alice", "--permanent")
         work = json.loads(self.cli("plan"))
@@ -185,7 +313,7 @@ class RegistryTests(unittest.TestCase):
         play.side_effect = None
         self.cli("apply", "--defer", self.a)
         self.assertEqual(json.loads(self.cli("plan"))["clear_dates"], ["alice"])
-        self.assertFalse((self.root / "expiry-inflight.json").exists())
+        self.assertFalse((self.root / "expiry-inflight.yml").exists())
 
     def test_scoped_edits(self):
         """Change a single SSH target without requesting the Slurm role."""
@@ -271,7 +399,7 @@ class RegistryTests(unittest.TestCase):
 
     def test_invalid_edits_are_atomic(self):
         """Prevent ambiguous UIDs, administrator changes and invalid selections."""
-        before = (self.root / "registry.json").read_bytes()
+        before = (self.root / "registry.yml").read_bytes()
         for args in [
             ("edit", "alice", "--groups", "sudo"),
             ("edit", "bob", "--access", "unknown=ssh"),
@@ -283,7 +411,7 @@ class RegistryTests(unittest.TestCase):
         ]:
             with self.subTest(args=args), self.assertRaises(ValueError):
                 self.cli(*args)
-        self.assertEqual(before, (self.root / "registry.json").read_bytes())
+        self.assertEqual(before, (self.root / "registry.yml").read_bytes())
 
     @patch("epic_user.subprocess.run")
     def test_new_account_and_deferred_host(self, play):
@@ -314,7 +442,7 @@ class RegistryTests(unittest.TestCase):
         play.side_effect = subprocess.CalledProcessError(2, "ansible-playbook")
         with self.assertRaises(subprocess.CalledProcessError):
             self.cli("apply")
-        self.assertEqual(json.loads((self.root / "applied.json").read_text())["revision"], 1)
+        self.assertEqual(cli.read_yaml(self.root / "applied.yml")["revision"], 1)
         self.cli("enable", "alice")
         work = json.loads(self.cli("plan"))
         self.assertTrue(work["slurm"])

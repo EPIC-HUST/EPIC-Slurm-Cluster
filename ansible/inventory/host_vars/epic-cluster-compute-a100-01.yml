@@ -32,6 +32,6 @@ disk_quotas:
     hard_gib: 30
     grace_period_seconds: 259200
   - filesystem: /workspace
-    soft_gib: 1024
+    soft_gib: 512
     hard_gib: 0
     grace_period_seconds: 604800

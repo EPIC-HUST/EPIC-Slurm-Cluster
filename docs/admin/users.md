@@ -11,6 +11,19 @@ nav_order: 1
 
 ## 查询与筛选
 
+命令帮助和文件浏览无需 sudo。业务管理员与超级管理员均可直接读取清单、快照和操作日志。新加入管理员组后请重新登录，让组权限生效。
+
+```bash
+epic-user --help
+epic-user add --help
+ls -l /srv/epic/registry/snapshots/
+less /srv/epic/registry/registry.yml
+less /srv/epic/registry/applied.yml
+tail -n 10 /srv/epic/registry/history.jsonl
+```
+
+`registry.yml` 是已保存的最新清单，`applied.yml` 是最近一次部署成功的基线。首次部署前可能还没有基线。请通过 `sudo epic-user` 修改清单，以保留校验和操作记录。
+
 ```bash
 sudo epic-user list
 sudo epic-user list --group EPIC-RL
