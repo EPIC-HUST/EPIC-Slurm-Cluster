@@ -1,0 +1,35 @@
+---
+# Publish dependencies before switching the layout. Existing PUNs can pick up
+# the new settings at their next restart without interrupting other sessions.
+- name: Create the EPIC public asset directory
+  ansible.builtin.file:
+    path: /var/www/ood/public/epic
+    owner: root
+    group: root
+    mode: "0755"
+    state: directory
+
+- name: Install the dashboard logo and scoped stylesheet
+  ansible.builtin.copy:
+    src: "dashboard/{{ item }}"
+    dest: "/var/www/ood/public/epic/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [brand.svg, home.css]
+
+- name: Install the EPIC disk quota status widget
+  ansible.builtin.template:
+    src: epic_disk_quota_status.html.erb.j2
+    dest: "{{ ood_configuration_directory }}/apps/dashboard/views/widgets/_epic_disk_quota_status.html.erb"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the dashboard behavior configuration
+  ansible.builtin.template:
+    src: ondemand.yml.j2
+    dest: "{{ ood_configuration_directory }}/ondemand.d/epic.yml"
+    owner: root
+    group: root
+    mode: "0644"

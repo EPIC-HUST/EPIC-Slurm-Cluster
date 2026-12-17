@@ -45,7 +45,7 @@ def overview(root, policy, actor, role):
         recent = deque(stream, maxlen=100)
     # An append in progress may not yet have its terminating newline.
     history = [json.loads(line) for line in reversed(recent) if line.endswith("\n")]
-    return dict(actor=actor, role=role, today=day.isoformat(), users=users,
+    return dict(actor=actor, role=role, today=day.isoformat(), users=users, job=cli.web_job(root),
                 groups=[g["name"] for g in data["access_groups"]],
                 accounts=list(policy.accounts), hosts=sorted(policy.compute),
                 revision=data["revision"], applied=(applied or {}).get("revision"),
@@ -100,8 +100,25 @@ def command(body, policy, data, *, actor):
     return args
 
 
-def save(env, policy, actor):
-    """Reject simple cross-site requests and delegate a revision-pinned edit."""
+def deployment_command(body, policy):
+    """Accept only known stages, inventory hostnames, revision and review digest."""
+    cli.require(isinstance(body, dict) and set(body) == {"stage", "revision", "defer", "plan_id"},
+                "部署参数无效")
+    stage, revision, hosts, digest = (body[k] for k in ("stage", "revision", "defer", "plan_id"))
+    cli.require(stage in ("plan", "check", "apply") and type(revision) is int, "部署操作或版本无效")
+    cli.require(isinstance(hosts, list) and all(isinstance(h, str) and h in policy.compute for h in hosts)
+                and len(hosts) == len(set(hosts)), "延后节点无效")
+    args = ["web-deploy", stage, "--revision", str(revision)]
+    if stage != "plan":
+        cli.require(isinstance(digest, str) and re.fullmatch("[0-9a-f]{64}", digest), "请重新预览计划")
+        args += ["--plan-id", digest]
+    for host in hosts:
+        args += ["--defer", host]
+    return args
+
+
+def save(env, policy, actor, *, deployment=False):
+    """Reject simple cross-site requests and delegate only validated arguments."""
     if (env.get("HTTP_X_EPIC_USER") != "registry" or
             env.get("HTTP_SEC_FETCH_SITE", "same-origin") != "same-origin" or
             env.get("CONTENT_TYPE") != "application/json"):
@@ -110,7 +127,7 @@ def save(env, policy, actor):
     cli.require(0 < size <= 16384, "请求大小无效")
     body = json.loads(env["wsgi.input"].read(size))
     data = cli.read_yaml(cli.REGISTRY / "registry.yml")
-    args = command(body, policy, data, actor=actor)
+    args = deployment_command(body, policy) if deployment else command(body, policy, data, actor=actor)
     if body["revision"] != data["revision"]:
         return "409 Conflict", {"error": "清单已更新，请刷新后重新核对。"}
     result = subprocess.run(["/usr/bin/sudo", "-n", "--", "/usr/local/sbin/epic-user", *args],
@@ -121,11 +138,20 @@ def save(env, policy, actor):
             return "409 Conflict", {"error": "清单已更新，请刷新后重新核对。"}
         if "registry busy" in result.stderr:
             return "409 Conflict", {"error": "清单正在部署或编辑中，请稍后重试。"}
+        if deployment:
+            for reason, message in [
+                ("plan changed", "执行范围已变化，请刷新并重新检查。"),
+                ("check required", "请先用当前账号检查相同版本和节点范围。"),
+                ("full deployment", "需要全量同步，请在控制节点终端处理。"),
+            ]:
+                if reason in result.stderr:
+                    return "409 Conflict", {"error": message}
+            return "503 Service Unavailable", {"error": "无法启动任务，请检查 epic-user 授权和 systemd 日志。"}
         error = result.stderr.strip()
         if not error.startswith("epic-user: "):
             error = "无法调用 epic-user，请核对控制节点的 sudo 授权和命令版本。"
         return "400 Bad Request", {"error": error[:300]}
-    return "200 OK", {"saved": True}
+    return "200 OK", json.loads(result.stdout) if deployment else {"saved": True}
 
 
 def application(env, start_response):
@@ -137,8 +163,10 @@ def application(env, start_response):
         method, query = env["REQUEST_METHOD"], env.get("QUERY_STRING", "")
         if method == "GET" and query == "state":
             payload = overview(cli.REGISTRY, policy, actor, role)
-        elif method == "POST" and query == "save":
-            status, payload = save(env, policy, actor)
+        elif method == "GET" and query == "job":
+            payload = cli.web_job(cli.REGISTRY)
+        elif method == "POST" and query in ("save", "deploy"):
+            status, payload = save(env, policy, actor, deployment=query == "deploy")
         elif method == "GET":
             payload = (HERE / "index.html").read_bytes()
         else:

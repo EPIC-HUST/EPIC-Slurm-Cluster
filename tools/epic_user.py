@@ -4,10 +4,12 @@
 import argparse
 import copy
 import datetime as dt
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -112,7 +114,7 @@ def snapshot_dir(root):
     return directory
 
 
-STATE_FILES = ("registry", "applied", "inflight", "expiry-inflight")
+STATE_FILES = ("registry", "applied", "inflight", "expiry-inflight", "web-deploy")
 
 
 def registry_paths(root, extension):
@@ -497,6 +499,32 @@ def deploy(root, ansible, data, work, check):
               pending=work["pending"], freeze=work["freeze"], thaw=work["thaw"])
 
 
+def prepare_deployment(root, policy, data, applied, day, args):
+    """Resolve expiry and retry scopes identically for interactive and web requests."""
+    automatic = args.command == "expire"
+    users = by_name(data["cluster_users"])
+    retry = root / "inflight.yml"
+    data.pop("pending", None)
+    data["expired_users"] = sorted(n for n, u in users.items() if status(u, day) == "expired")
+    expiry_retry = root / "expiry-inflight.yml"
+    if automatic:
+        # A clock correction must never silently revive a frozen user.
+        data["expired_users"] = sorted(set(data["expired_users"]) |
+                                       set(applied.get("expired_users", [])))
+        if not expiry_retry.exists() and data["expired_users"] == applied.get("expired_users", []):
+            print("No newly expired accounts.")
+            return
+        # A failed manual run may have already replaced some credentials.
+        # Never redeploy it from a timer.
+        retry = expiry_retry
+    prior = read_yaml(retry) if retry.exists() else {}
+    if not automatic and expiry_retry.exists():
+        prior["freeze"] = sorted(set(prior.get("freeze", [])) |
+                                 set(read_yaml(expiry_retry)["freeze"]))
+    return plan(policy, data, applied, getattr(args, "full", False), args.defer,
+                prior, automatic)
+
+
 def changes(data, applied):
     """Summarize human-visible edits separately from deferred and retry work."""
     old = by_name(applied["cluster_users"]) if applied else {}
@@ -511,6 +539,94 @@ def changes(data, applied):
                 for field, value in user.items() if old[name][field] != value
             }
     return result
+
+
+def web_job(root):
+    """Report only the last job. A crashed transient service cannot leave a permanent lock."""
+    path = root / "web-deploy.yml"
+    if not path.exists():
+        return {}
+    job = read_yaml(path)
+    if job["status"] == "running":
+        unit = "epic-user-web-" + job["id"] + ".service"
+        try:
+            result = subprocess.run(["/usr/bin/systemctl", "show", "--property=ActiveState",
+                                     "--value", unit], capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            # Keep the directory browsable and refuse another job until status is known.
+            return job
+        if result.stdout.strip() in ("failed", "inactive") or result.returncode == 4:
+            job = read_yaml(path)
+            if job["status"] == "running" and unit == "epic-user-web-" + job["id"] + ".service":
+                job["status"] = "interrupted"
+    return job
+
+
+def web_scope(args, root, policy):
+    """Bind approval to both registry versions, retry work and deferred hosts."""
+    data = read_yaml(root / "registry.yml")
+    applied = read_yaml(root / "applied.yml") if (root / "applied.yml").exists() else None
+    require(data["revision"] == args.revision, "revision changed")
+    policy.validate(data)
+    if applied:
+        policy.validate(applied)
+    work = prepare_deployment(root, policy, data, applied, today(), args)
+    require(not work["full"], "full deployment requires the terminal")
+    digest = json.dumps([data, applied, work, sorted(args.defer)], sort_keys=True).encode()
+    plan_id = hashlib.sha256(digest).hexdigest()
+    return data, work, plan_id
+
+
+def web_deploy(args, root, ansible, policy):
+    """Queue only incremental checks and applies. The caller holds the registry lock."""
+    actor = os.environ.get("SUDO_USER")
+    path = root / "web-deploy.yml"
+    worker = os.environ.get("EPIC_USER_JOB")
+    if worker:
+        job = read_yaml(path)
+        require(job["status"] == "running" and job["id"] == worker
+                and job["actor"] == actor and job["stage"] == args.stage
+                and job["plan_id"] == args.plan_id, "invalid deployment worker")
+        try:
+            require(actor in policy.protected, "administrator only")
+            data, work, plan_id = web_scope(args, root, policy)
+            require(plan_id == job["plan_id"], "plan changed")
+            deploy(root, ansible, data, work, args.stage == "check")
+        except Exception:
+            write_yaml(path, dict(job, status="failed"))
+            raise
+        write_yaml(path, dict(job, status="success"))
+        return
+
+    require(actor in policy.protected, "administrator only")
+    previous = web_job(root)
+    require(previous.get("status") != "running", "registry busy")
+    data, work, plan_id = web_scope(args, root, policy)
+    runnable = any(work[key] for key in ("identity", "ssh", "slurm", "quota"))
+    if args.stage == "plan":
+        print(json.dumps(dict(plan_id=plan_id, runnable=runnable, **work)))
+        return
+    require(runnable and args.plan_id == plan_id, "plan changed")
+    if args.stage == "apply":
+        require(previous.get("stage") == "check" and previous["status"] == "success"
+                and previous["actor"] == actor and previous["plan_id"] == plan_id,
+                "check required")
+
+    job = dict(id=secrets.token_hex(12), actor=actor, stage=args.stage, status="running",
+               revision=args.revision, defer=sorted(args.defer), plan_id=plan_id,
+               started=dt.datetime.now(dt.timezone.utc).isoformat())
+    cmd = ["/usr/bin/systemd-run", "--quiet", "--collect", "--service-type=exec",
+           "--unit=epic-user-web-" + job["id"], "--setenv=EPIC_USER_JOB=" + job["id"],
+           "--setenv=SUDO_USER=" + actor, "/usr/local/sbin/epic-user", "web-deploy",
+           args.stage, "--revision", str(args.revision), "--plan-id", plan_id]
+    for host in job["defer"]:
+        cmd.extend(["--defer", host])
+    # The worker waits on this same lock until the parent publishes the job.
+    subprocess.run(cmd, check=True, timeout=12)
+    write_yaml(path, job)
+    audit(root, "web-" + args.stage, revision=args.revision,
+          job=job["id"], defer=job["defer"])
+    print(json.dumps(job))
 
 
 def parser():
@@ -571,6 +687,13 @@ def parser():
                      "未部署的续期不会生效。", "--check")
     expire.add_argument("--check", action="store_true", help="预览回收范围，不写入账户或取消作业")
     defer_help = "延后指定计算节点的本地操作，可重复。控制节点的授权仍会处理"
+    web = command("web-deploy", "用户管理页面的增量部署入口",
+                  "仅限已配置的管理员。检查和部署在后台运行，部署要求同一人已检查相同计划。",
+                  "plan --revision 12")
+    web.add_argument("stage", choices=("plan", "check", "apply"), help="预览、检查或部署")
+    web.add_argument("--revision", required=True, type=int, help="清单版本号")
+    web.add_argument("--plan-id", help="预览返回的计划标识，检查和部署时必填")
+    web.add_argument("--defer", action="append", default=[], metavar="COMPUTE_HOST", help=defer_help)
     expire.add_argument("--defer", action="append", default=[], metavar="COMPUTE_HOST", help=defer_help)
     history = command("history", "查看最近的操作记录", "按时间顺序输出 JSONL 记录。", "--last 5")
     history.add_argument("--last", type=int, default=20, help="显示最后 N 条记录，默认 20")
@@ -634,7 +757,6 @@ def run(args, root, ansible):
     policy = Policy(ansible)
     current = root / "registry.yml"
     baseline = root / "applied.yml"
-    retry = root / "inflight.yml"
     action = args.command
     if action in ("init", "migrate"):
         require(os.environ.get("SUDO_USER", "root") in policy.superadmins,
@@ -642,16 +764,20 @@ def run(args, root, ansible):
     if action == "init":
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
     require(root.is_dir() and not root.is_symlink(), "expected an initialized registry directory")
-    pinned_edit = action != "apply" and getattr(args, "revision", None) is not None
+    pinned_edit = action not in ("apply", "web-deploy") and getattr(args, "revision", None) is not None
+    nonblocking = pinned_edit or (action == "web-deploy" and not os.environ.get("EPIC_USER_JOB"))
     with (root / "lock").open("a") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if pinned_edit else 0))
+            fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if nonblocking else 0))
         except BlockingIOError:
             raise ValueError("registry busy; retry after deployment") from None
         if action == "migrate":
             convert_registry(root, policy, args.check)
             return
         require(not registry_paths(root, "json"), "legacy JSON found: run sudo epic-user migrate")
+        if action == "web-deploy":
+            web_deploy(args, root, ansible, policy)
+            return
         if action == "init":
             require(not current.exists() and not baseline.exists(), "registry already initialized")
             data = migrate(args.legacy_dir, policy)
@@ -715,25 +841,9 @@ def run(args, root, ansible):
             applied = read_yaml(baseline) if baseline.exists() else None
             if applied:
                 policy.validate(applied)
-            data.pop("pending", None)
-            data["expired_users"] = sorted(n for n, u in users.items() if status(u, day) == "expired")
-            expiry_retry = root / "expiry-inflight.yml"
-            if automatic:
-                # A clock correction must never silently revive a frozen user.
-                data["expired_users"] = sorted(set(data["expired_users"]) |
-                                               set(applied.get("expired_users", [])))
-                if not expiry_retry.exists() and data["expired_users"] == applied.get("expired_users", []):
-                    print("No newly expired accounts.")
-                    return
-                # A failed manual run may have already replaced some credentials.
-                # Never redeploy it from a timer.
-                retry = expiry_retry
-            prior = read_yaml(retry) if retry.exists() else {}
-            if not automatic and expiry_retry.exists():
-                prior["freeze"] = sorted(set(prior.get("freeze", [])) |
-                                         set(read_yaml(expiry_retry)["freeze"]))
-            work = plan(policy, data, applied, getattr(args, "full", False), args.defer,
-                        prior, automatic)
+            work = prepare_deployment(root, policy, data, applied, day, args)
+            if work is None:
+                return
             print(json.dumps(dict(revision=data["revision"], changes=changes(data, applied),
                                   **work), indent=2), flush=True)
             if action != "plan":
@@ -760,5 +870,5 @@ if __name__ == "__main__":
     try:
         require(os.geteuid() == 0, "run via sudo on the controller")
         run(args, REGISTRY, ANSIBLE)
-    except (ValueError, KeyError, OSError, OverflowError, yaml.YAMLError, subprocess.CalledProcessError) as error:
+    except (ValueError, KeyError, OSError, OverflowError, yaml.YAMLError, subprocess.SubprocessError) as error:
         sys.exit(f"epic-user: {error}")

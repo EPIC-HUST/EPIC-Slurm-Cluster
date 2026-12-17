@@ -8,7 +8,8 @@ const short = host => host.replace(/^epic-cluster-compute-/, "").toUpperCase();
 const roles = {"user": "普通用户", "epic-operators": "业务管理员", "epic-superadmins": "超级管理员"};
 const statuses = {all: "全部用户", active: "正常", expiring: "即将到期", expired: "已到期", disabled: "已停用"};
 const actions = {add: "新增用户", edit: "编辑授权", disable: "停用用户", enable: "恢复用户", renew: "调整有效期",
-  apply: "部署清单", init: "首次导入", migrate: "清单迁移", expire: "到期回收", "ood-passwd": "设置 OOD 密码",
+  apply: "部署清单", "web-check": "提交网页检查", "web-apply": "提交网页部署",
+  init: "首次导入", migrate: "清单迁移", expire: "到期回收", "ood-passwd": "设置 OOD 密码",
   "ood-passwd-failed": "设置密码失败", "apply-failed": "部署失败", "check-failed": "检查失败"};
 const labels = {uid: "UID", name: "用户名", groups: "用户组", slurm_account: "记账账户", access: "节点授权",
   disabled: "人工停用", expires_at: "截止日", created_at: "创建日期", pending: "延后任务", revision: "清单版本",
@@ -16,6 +17,7 @@ const labels = {uid: "UID", name: "用户名", groups: "用户组", slurm_accoun
 const size = 12;
 let state, page = 1, filter = "all", view = "directory", busy = false, toastTimer;
 let editing, deferred = new Set();
+let preview, pollTimer, submitting = false, deployError = "";
 
 function toast(message) {
   clearTimeout(toastTimer);
@@ -24,8 +26,8 @@ function toast(message) {
   toastTimer = setTimeout(() => { $("toast").hidden = true; }, 4200);
 }
 
-async function request(body) {
-  const response = await fetch(body ? "?save" : "?state", {
+async function request(body, route = body ? "save" : "state") {
+  const response = await fetch("?" + route, {
     method: body ? "POST" : "GET", cache: "no-store", mode: "same-origin",
     headers: body ? {"Content-Type": "application/json", "X-Epic-User": "registry"} : {},
     body: body ? JSON.stringify(body) : undefined
@@ -58,6 +60,10 @@ async function load() {
   try {
     const data = await request();
     state = data;
+    preview = null;
+    deployError = "";
+    clearTimeout(pollTimer);
+    if (state.job.status === "running") pollTimer = setTimeout(pollJob, 2500);
     state.users.sort((a, b) => a.uid - b.uid);
     $("identity").innerHTML = `<div class="person">${nameplate(state.actor, roles[state.role])}</div>`;
     for (const [id, values, label] of [
@@ -170,7 +176,7 @@ function pendingTasks() {
       if (names.length) lines.push(`${short(host)} 仍有 ${names.length} 人的 ${{identity: "账户", ssh: "SSH", quota: "配额"}[task] || task} 任务延后。`);
     }
   }
-  if (state.retry.length) lines.push("有未完成的部署或到期回收，请在终端检查重试范围。");
+  if (state.retry.length) lines.push("有未完成的部署或到期回收，请核对计划中的重试范围。");
   const due = state.users.filter(u => u.status === "expired" && !state.frozen.includes(u.name));
   if (due.length) lines.push(`清单中已到期、尚未回收的用户有 ${due.map(u => u.name).join("、")}。`);
   return lines;
@@ -185,6 +191,104 @@ function commands() {
     <pre id="step${index}">${escapeHtml("sudo epic-user " + cmd + flags)}</pre>`).join("");
 }
 
+function scopeDetails(work) {
+  const rows = [];
+  function add(label, names) {
+    if (names?.length) rows.push(`<details><summary>${escapeHtml(label)} · ${names.length} 人</summary>
+      <p class="muted">${escapeHtml(names.join("、"))}</p></details>`);
+  }
+  for (const [key, title] of [["identity", "账户"], ["ssh", "SSH"], ["quota", "配额"]]) {
+    for (const [host, names] of Object.entries(work[key])) add(`${short(host)} · ${title}`, names);
+    for (const [host, names] of Object.entries(work.pending[key])) add(`延后 ${short(host)} · ${title}`, names);
+  }
+  add("Slurm 授权", work.slurm_users);
+  add("到期回收", work.freeze);
+  add("恢复提交", work.thaw);
+  if (work.freeze.length) rows.unshift('<p class="error">到期回收将移除 OOD 密码并取消这些用户的排队作业。</p>');
+  if (!work.runnable) rows.push('<p class="muted">所选范围内没有需要执行的任务。</p>');
+  return `<div class="scope"><p><strong>执行范围</strong> · 展开查看用户</p>${rows.join("")}</div>`;
+}
+
+function renderDeployment() {
+  if (!state || view !== "pending" || !$("deployment")) return;
+  const job = state.job;
+  const running = job.status === "running";
+  const locked = submitting || running;
+  const passed = preview?.runnable && job.stage === "check" && job.status === "success" &&
+    job.plan_id === preview.plan_id && job.actor === state.actor && state.revision === job.revision;
+  $("deferHosts").disabled = locked;
+  const statusText = {running: "进行中", success: "成功", failed: "失败", interrupted: "已中断"};
+  let message = "";
+  if (job.id) {
+    const failed = ["failed", "interrupted"].includes(job.status);
+    const stamp = new Date(job.started).toLocaleString("zh-CN", {timeZone: "Asia/Shanghai"});
+    message = `<div class="job ${escapeHtml(job.status)}">
+      <strong>v${job.revision} · ${job.stage === "apply" ? "部署" : "检查"}${statusText[job.status]}</strong>
+      <div>${escapeHtml(job.actor)} · ${escapeHtml(stamp)}</div>
+      ${job.defer.length ? `<div>延后 ${escapeHtml(job.defer.map(short).join("、"))}</div>` : ""}
+      ${running ? "后台任务运行中，关闭页面不会取消任务。" : ""}
+      ${failed ? `<div>请核对计划并重新检查。排障日志单元为 epic-user-web-${escapeHtml(job.id)}.service</div>` : ""}
+      ${job.stage === "check" && job.status === "success" && !passed ? "<div>请预览当前范围，只有本人通过检查的相同计划可以部署。</div>" : ""}
+    </div>`;
+  }
+  $("deployment").innerHTML = `${message}${preview ? scopeDetails(preview) : ""}
+    ${deployError ? `<p class="error">${escapeHtml(deployError)}</p>` : ""}
+    <div class="actions">
+      <button data-stage="plan" ${locked ? "disabled" : ""}>预览计划</button>
+      <button data-stage="check" ${locked || !preview?.runnable ? "disabled" : ""}>检查</button>
+      <button data-stage="apply" class="primary" ${locked || !passed ? "disabled" : ""}>部署变更</button>
+    </div>`;
+}
+
+async function submitStage(stage) {
+  if (submitting || state.job.status === "running") return;
+  const revision = state.revision;
+  if (stage === "apply") {
+    const later = deferred.size ? `\n延后节点：${[...deferred].map(short).join("、")}` : "";
+    const warning = preview.freeze.length ? `\n将回收到期权限并取消排队作业：${preview.freeze.join("、")}` : "";
+    if (!window.confirm(`确认在集群部署清单 v${revision}？\n这会执行所有已检查的变更和重试任务。${later}${warning}`)) return;
+  }
+  submitting = true;
+  deployError = "";
+  renderDeployment();
+  try {
+    const result = await request({stage, revision, defer: [...deferred],
+      plan_id: stage === "plan" ? null : preview.plan_id}, "deploy");
+    if (stage === "plan") {
+      preview = result;
+    } else {
+      state.job = result;
+      clearTimeout(pollTimer);
+      pollTimer = setTimeout(pollJob, 2000);
+    }
+  } catch (err) {
+    deployError = err.message;
+    preview = null;
+  } finally {
+    submitting = false;
+    renderDeployment();
+  }
+}
+
+async function pollJob() {
+  if (state?.job.status !== "running") return;
+  try {
+    const job = await request(null, "job");
+    if (!state) return;
+    state.job = job;
+    deployError = "";
+    if (job.status !== "running") {
+      if (job.stage === "apply" && !$("drawer").open) await load();
+      else renderDeployment();
+      return;
+    }
+  } catch {
+    deployError = "暂时无法获取后台状态，正在自动重试。请勿重复提交。";
+  }
+  renderDeployment();
+  pollTimer = setTimeout(pollJob, 3500);
+}
+
 function pending() {
   const items = Object.entries(state.changes);
   const userRoles = new Map(state.users.map(u => [u.name, u.role]));
@@ -194,13 +298,15 @@ function pending() {
     <div class="panel">${items.map(([name, change]) => `<details open><summary class="event">
     <strong>${escapeHtml(name)}</strong>${roleBadge(userRoles.get(name))}<span class="mark">${change.add ? "新增" : "修改"}</span>${icon("next")}</summary>
     ${detailsFor(change.add || change)}</details>`).join("") || '<div class="empty">清单与已部署的用户配置一致。</div>'}</div></div>
-    <div class="panel content"><h3>在控制节点部署</h3>
-    <div class="note">以下命令会处理所有管理员保存的变更。请逐条运行，先核对计划和检查结果，再部署。</div>
-    <fieldset><legend>延后离线节点（可选）</legend><div class="checks">
+    <div class="panel content"><h3>增量部署 · v${state.revision}</h3>
+    <div class="note">部署包含所有管理员已保存的变更及重试任务。检查通过后仍需确认部署。</div>
+    <fieldset id="deferHosts"><legend>延后离线节点（可选）</legend><div class="checks">
     ${state.hosts.map(h => check("defer", h, short(h), deferred.has(h))).join("")}</div></fieldset>
     <p class="muted">延后仅影响计算节点本地任务。实际范围以 plan 为准。</p>
-    <div id="commands"></div></div>`;
+    <div id="deployment" aria-live="polite"></div>
+    <details class="terminal"><summary>查看终端命令</summary><div id="commands"></div></details></div>`;
   commands();
+  renderDeployment();
 }
 
 function historyList() {
@@ -379,9 +485,14 @@ $("pending").onchange = event => {
     if (item.checked) deferred.add(item.value);
     else deferred.delete(item.value);
     commands();
+    preview = null;
+    deployError = "";
+    renderDeployment();
   }
 };
 $("pending").onclick = async event => {
+  const stage = event.target.closest("[data-stage]");
+  if (stage) return submitStage(stage.dataset.stage);
   const button = event.target.closest("[data-copy]");
   if (!button) return;
   try {

@@ -45,7 +45,7 @@ sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-playbook pl
 sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-playbook playbooks/administrators.yml --tags epic_user_ui
 ```
 
-如果已经能打开 `/pun/sys/epic_users/`，只缺首页入口，在上述目录中运行以下命令即可。该标签会从仓库模板重新生成已有的 `/etc/ood/config/ondemand.d/epic.yml`，不会重新安装应用、修改 sudoers 或重启所有人的 Web Server。
+如果只需更新已经安装的首页，在上述目录中运行以下命令即可。该标签会发布 `/var/www/ood/public/epic/` 下的静态资源、个人磁盘配额组件和已有的 `/etc/ood/config/ondemand.d/epic.yml`，不会重新安装用户管理应用、修改 sudoers 或重启所有人的 Web Server。
 
 ```bash
 sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-playbook playbooks/administrators.yml --tags epic_user_dashboard
@@ -53,9 +53,13 @@ sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-playbook pl
 
 刷新 OOD 首页，在「Pinned Apps」中查找「用户管理」。若仍未显示，用「Help → Restart Web Server」重启自己的 Web Server 后再检查。全新站点首次运行 `ood.yml` 时生成首页配置。
 
+首页用 OOD 的 `dashboard_layout` 将应用、会话和 MOTD 放在左侧，磁盘配额与原生 `system_status` 放在右侧。进度条以软限额为分母，未配置软限额时用硬限额。过期报告标明采集时间。公告保留原生确认操作。升级 OOD 后检查普通用户与管理员各自的应用可见性、启动链接、会话按钮、公告和状态刷新。若卡片样式失配，可以移除 `ondemand.yml.j2` 中的 `custom_css_files` 配置并重新发布首页，原生组件和链接仍保留。
+
 应用目录由 root 管理，通过所属组和 ACL 对两类管理员开放。应用还检查当前进程的有效身份、实时组成员和仓库中的管理员名单。新增或撤销组成员后需重启对应用户的 OOD Web Server，刷新组权限。应用更新只标记自身的 Passenger 重启文件。
 
-页面按管理员的只读权限读取 YAML、历史和仓库策略，通过 `sudo -n /usr/local/sbin/epic-user` 保存。超级管理员的免密范围仅含带 `--revision` 的 `add`、`edit`、`renew`、`disable`、`enable`。该授权也适用于终端。CLI 在锁内校验版本，并依据 sudo 调用者和管理员配置检查权限。请用 `sudo -l -U <用户名>` 核对本机其他 sudoers 规则。
+页面按管理员的只读权限读取 YAML、历史和仓库策略，通过 `sudo -n /usr/local/sbin/epic-user` 保存。超级管理员的免密范围包括带 `--revision` 的 `add`、`edit`、`renew`、`disable`、`enable` 和受限的 `web-deploy` 入口。该授权也适用于终端。CLI 在锁内校验版本，并依据 sudo 调用者和管理员配置检查权限。请用 `sudo -l -U <用户名>` 核对本机其他 sudoers 规则。
+
+网页只接受日常的增量计划、检查和部署。CLI 使用控制节点的 `systemd-run` 启动一次性任务，不需要常驻服务。实际执行前会重新检查清单、基线、到期与重试范围以及延后主机。部署要求同一管理员最近一次检查成功且计划一致。任务状态保存在 `/srv/epic/registry/web-deploy.yml`。出错时按页面给出的单元名执行 `sudo journalctl -u epic-user-web-<任务编号>.service`。检查运行期间关闭网页再打开，核对进度和操作人。任免、初始化、迁移、全量校准、密码和基础设施操作仍用终端。
 
 对管理员账户，仅允许超级管理员使用 `edit` 修改受管用户组、记账账户及计算节点授权。网页与终端遵循同一规则。`epic-operators` 和 `epic-superadmins` 不能加入清单中的 `access_groups`。任免仍须更新管理员配置并运行完整的管理员剧本。调整资源权限时照常通过 `epic-user plan`、`check`、`apply` 部署。
 

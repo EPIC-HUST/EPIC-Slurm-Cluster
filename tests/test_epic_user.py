@@ -106,7 +106,7 @@ class RegistryTests(unittest.TestCase):
         top = cli.parser().format_help()
         self.assertIn("常用流程", top)
         for command in ("init", "migrate", "list", "show", "history", "validate", "ood-passwd",
-                        "add", "edit", "disable", "enable", "renew", "expire", "plan", "check", "apply"):
+                        "add", "edit", "disable", "enable", "renew", "expire", "plan", "check", "apply", "web-deploy"):
             with self.subTest(command=command):
                 self.assertIn(command, top)
                 output = io.StringIO()
@@ -396,7 +396,104 @@ class RegistryTests(unittest.TestCase):
             "%epic-superadmins ALL=(ALL:ALL) ALL",
             "Cmnd_Alias EPIC_USER_EDITS = " + edits,
             "%epic-superadmins ALL=(root) NOPASSWD: EPIC_USER_EDITS",
+            "%epic-superadmins ALL=(root) NOPASSWD: /usr/local/sbin/epic-user web-deploy *",
         ])
+
+    @patch("epic_user.subprocess.run")
+    def test_incremental_web_deployment(self, process):
+        """A reviewed check survives closing the browser but cannot authorize a different plan."""
+        actor, other = sorted(self.policy.protected)[:2]
+        self.cli("edit", "alice", "--groups", "CGCL")
+        body = dict(revision=2, defer=[self.b], stage="plan", plan_id=None)
+
+        def request(stage):
+            return ui.deployment_command(dict(body, stage=stage), self.policy)
+
+        def worker(job):
+            cmd = process.call_args.args[0]
+            self.assertEqual(cmd[0], "/usr/bin/systemd-run")
+            self.assertIn("--setenv=SUDO_USER=" + actor, cmd)
+            self.assertIn("--setenv=EPIC_USER_JOB=" + job["id"], cmd)
+            with patch.dict(os.environ, {"EPIC_USER_JOB": job["id"]}):
+                self.cli(*cmd[cmd.index("/usr/local/sbin/epic-user") + 1:])
+            self.assertEqual(process.call_args.args[0][0], "/usr/bin/ansible-playbook")
+
+        with patch.dict(os.environ, {"SUDO_USER": actor}):
+            preview = json.loads(self.cli(*request("plan")))
+            self.assertTrue(preview["runnable"])
+            self.assertEqual(preview["pending"]["identity"][self.b], ["alice"])
+            body["plan_id"] = preview["plan_id"]
+            with self.assertRaisesRegex(ValueError, "check required"):
+                self.cli(*request("apply"))
+            worker(json.loads(self.cli(*request("check"))))
+            self.assertIn("--check", process.call_args.args[0])
+            self.assertEqual(cli.read_yaml(self.root / "applied.yml")["revision"], 1)
+            with patch.dict(os.environ, {"SUDO_USER": other}):
+                with self.assertRaisesRegex(ValueError, "check required"):
+                    self.cli(*request("apply"))
+            body["defer"] = []
+            with self.assertRaisesRegex(ValueError, "plan changed"):
+                self.cli(*request("apply"))
+            body["defer"] = [self.b]
+            worker(json.loads(self.cli(*request("apply"))))
+            self.assertNotIn("--check", process.call_args.args[0])
+            self.assertEqual(cli.web_job(self.root)["status"], "success")
+            self.assertEqual(cli.read_yaml(self.root / "applied.yml")["revision"], 2)
+            with self.assertRaisesRegex(ValueError, "plan changed"):
+                self.cli(*request("apply"))
+
+    @patch("epic_user.subprocess.run")
+    def test_web_job_rejects_stale_and_failed_checks(self, process):
+        """Reject a registry edit made between queueing a task and starting its worker."""
+        actor = sorted(self.policy.protected)[0]
+        self.cli("disable", "alice")
+        with patch.dict(os.environ, {"SUDO_USER": actor}):
+            preview = json.loads(self.cli("web-deploy", "plan", "--revision", "2"))
+            args = ["web-deploy", "check", "--revision", "2", "--plan-id", preview["plan_id"]]
+            job = json.loads(self.cli(*args))
+            self.cli("enable", "alice")
+            with patch.dict(os.environ, {"EPIC_USER_JOB": job["id"]}):
+                with self.assertRaisesRegex(ValueError, "revision changed"):
+                    self.cli(*args)
+            self.assertEqual(cli.web_job(self.root)["status"], "failed")
+            self.assertEqual(process.call_count, 1)
+
+    @patch("epic_user.subprocess.run")
+    def test_web_check_failure_blocks_apply(self, process):
+        """Do not allow a failed check or an unavailable status query to authorize deployment."""
+        actor = sorted(self.policy.protected)[0]
+        self.cli("disable", "alice")
+        with patch.dict(os.environ, {"SUDO_USER": actor}):
+            preview = json.loads(self.cli("web-deploy", "plan", "--revision", "2"))
+            scope = ["--revision", "2", "--plan-id", preview["plan_id"]]
+            job = json.loads(self.cli("web-deploy", "check", *scope))
+            process.side_effect = subprocess.TimeoutExpired("systemctl", 5)
+            with self.assertRaisesRegex(ValueError, "registry busy"):
+                self.cli("web-deploy", "apply", *scope)
+            process.side_effect = subprocess.CalledProcessError(2, "ansible-playbook")
+            with patch.dict(os.environ, {"EPIC_USER_JOB": job["id"]}):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    self.cli("web-deploy", "check", *scope)
+            self.assertEqual(cli.web_job(self.root)["status"], "failed")
+            with self.assertRaisesRegex(ValueError, "check required"):
+                self.cli("web-deploy", "apply", *scope)
+            self.assertEqual(cli.read_yaml(self.root / "applied.yml")["revision"], 1)
+
+    def test_web_rejects_initial_full_sync(self):
+        """An uninitialized baseline requires the terminal even for an administrator."""
+        (self.root / "applied.yml").unlink()
+        with patch.dict(os.environ, {"SUDO_USER": sorted(self.policy.protected)[0]}):
+            with self.assertRaisesRegex(ValueError, "full deployment"):
+                self.cli("web-deploy", "plan", "--revision", "1")
+
+    def test_deployment_api_rejects_arbitrary_parameters(self):
+        """The web endpoint must not expose a CLI or administrative actions."""
+        body = dict(stage="plan", revision=1, defer=[], plan_id=None)
+        for extra in (dict(stage="init"), dict(stage="expire"), dict(stage="migrate"),
+                      dict(stage="apply", plan_id="no"), dict(actor="root"), dict(full=True),
+                      dict(defer=[self.ctl]), dict(defer=["--full"]), dict(revision=True)):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                ui.deployment_command(dict(body, **extra), self.policy)
 
     def test_web_edits_pin_the_revision_inside_the_lock(self):
         """A competing edit must not be overwritten even after the web preflight."""
@@ -505,7 +602,8 @@ class RegistryTests(unittest.TestCase):
     @patch("passenger_wsgi.administrator", side_effect=PermissionError)
     def test_ood_denies_unprivileged_requests(self, actor):
         """Spoofing a header must not bypass the PUN identity check."""
-        for method, query in (("GET", ""), ("GET", "state"), ("POST", "save")):
+        for method, query in (("GET", ""), ("GET", "state"), ("POST", "save"),
+                              ("GET", "job"), ("POST", "deploy")):
             status = []
             ui.application({"REQUEST_METHOD": method, "QUERY_STRING": query,
                             "REMOTE_USER": "administrator"},

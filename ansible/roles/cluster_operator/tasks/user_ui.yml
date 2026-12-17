@@ -85,11 +85,8 @@
         path: "{{ ood_configuration_directory }}/ondemand.d/epic.yml"
       register: epic_users_dashboard
 
-    - name: Update dashboard configuration for the next dashboard startup
-      ansible.builtin.template:
-        src: "{{ role_path }}/../ood_controller/templates/ondemand.yml.j2"
-        dest: "{{ ood_configuration_directory }}/ondemand.d/epic.yml"
-        owner: root
-        group: root
-        mode: "0644"
+    - name: Publish the same dashboard assets as the portal playbook
+      ansible.builtin.import_role:
+        name: ood_controller
+        tasks_from: dashboard
       when: epic_users_dashboard.stat.exists

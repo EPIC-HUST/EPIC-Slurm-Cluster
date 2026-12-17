@@ -1,5 +1,12 @@
 ---
 dashboard_title: "EPIC"
+dashboard_header_img_logo: "/public/epic/brand.svg"
+disable_dashboard_welcome_message: true
+navbar_type: light
+brand_bg_color: "#ffffff"
+brand_link_active_bg_color: "#e7f5f1"
+custom_css_files:
+  - "/epic/home.css"
 
 help_menu:
   - group: "集群状态"
@@ -56,15 +63,15 @@ pinned_apps_menu_length: {{ ood_dashboard_pinned_apps | length }}
 dashboard_layout:
   rows:
     - columns:
-        - width: 12
+        - width: 8
           widgets:
             - pinned_apps
             - sessions
             - motd
-    - columns:
-        - width: 12
+        - width: 4
           widgets:
             - epic_disk_quota_status
+            - system_status
 
 remote_files_enabled: true
 remote_files_validation: false

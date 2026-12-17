@@ -4,7 +4,7 @@
   stale_seconds = ENV.fetch("OOD_QUOTA_STALE_SECONDS", "900").to_i
   current_time = Time.now.to_i
 
-  Dir.glob(File.join(ENV.fetch("OOD_QUOTA_DIRECTORY"), "*.json")).sort.each do |quota_file|
+  Dir.glob(File.join(ENV.fetch("OOD_QUOTA_DIRECTORY", "/srv/epic/ood/quota"), "*.json")).sort.each do |quota_file|
     begin
       quota_document = JSON.parse(File.read(quota_file))
       host = quota_document["host"]
@@ -14,10 +14,10 @@
       stale = timestamp <= 0 || current_time - timestamp > stale_seconds
 
       quota_document.fetch("quotas", []).each do |quota|
-        next unless quota["user"] == current_user
+        next unless quota["user"] == current_user && quota["path"].is_a?(String)
 
         quota_rows << quota.merge(
-          "host" => host,
+          "host" => host.to_s,
           "report_timestamp" => timestamp,
           "report_stale" => stale
         )
@@ -36,47 +36,58 @@
   }
 %>
 
-<div class="h2 text-center">磁盘配额状态</div>
-
-<% if quota_rows.empty? %>
-  <div class="alert alert-secondary">
-    暂无磁盘配额数据。数据由计算节点每 5 分钟更新。
+<section id="epic-quota" aria-labelledby="epic-quota-title">
+  <div class="epic-quota-heading">
+    <h2 id="epic-quota-title">磁盘配额</h2>
+    <span>每 5 分钟更新</span>
   </div>
-<% else %>
-  <div class="list-group mb-3">
-    <% quota_rows.sort_by { |quota| [quota["host"], quota["path"]] }.each do |quota| %>
-      <%
-        used = quota.fetch("total_block_usage", 0).to_i
-        soft = quota.fetch("epic_soft_block_limit", 0).to_i
-        hard = quota.fetch("epic_hard_block_limit", 0).to_i
-        grace_expires = quota.fetch("epic_block_grace_expires", 0).to_i
-        label, color = status_labels.fetch(quota["epic_status"], ["状态未知", "secondary"])
-        if quota["report_stale"]
-          label = "数据已过期"
-          color = "secondary"
-        end
-      %>
-      <div class="list-group-item">
-        <div class="d-flex justify-content-between align-items-center">
-          <strong><%= quota["host"] %> · <%= quota["path"] %></strong>
-          <span class="badge bg-<%= color %>"><%= label %></span>
-        </div>
-        <div class="mt-2">
-          已用 <strong><%= number_to_human_size(used * 1024) %></strong>
-          / 软限额 <%= number_to_human_size(soft * 1024) %>
-          / 硬限额 <%= hard.positive? ? number_to_human_size(hard * 1024) : "不设置" %>
-        </div>
-        <% if quota["epic_status"] == "soft_limit" && grace_expires.positive? %>
-          <div class="text-warning mt-1">
-            宽限期截止：<%= Time.at(grace_expires).getlocal.strftime("%Y-%m-%d %H:%M") %>
+  <% if quota_rows.empty? %>
+    <p class="epic-empty">暂无个人配额数据，请稍后刷新。</p>
+  <% else %>
+    <ul class="epic-volumes">
+      <% quota_rows.sort_by { |q| [q["report_stale"] ? 1 : 0, q["host"], q["path"]] }.each do |quota| %>
+        <%
+          host = quota["host"]
+          short_host = host.sub(/\Aepic-cluster-(compute-)?/, "").upcase
+          used = quota["total_block_usage"].to_i
+          soft = quota["epic_soft_block_limit"].to_i
+          hard = quota["epic_hard_block_limit"].to_i
+          limit = soft.positive? ? soft : hard
+          percent = limit.positive? ? (100.0 * used / limit).round(1) : nil
+          grace = quota["epic_block_grace_expires"].to_i
+          stamp = quota["report_timestamp"]
+          label, color = status_labels.fetch(quota["epic_status"], ["状态未知", "secondary"])
+          label, color = ["数据已过期", "secondary"] if quota["report_stale"]
+        %>
+        <li class="epic-volume epic-<%= color %>">
+          <div class="epic-volume-title">
+            <strong title="<%= host %>"><%= short_host %> <code><%= quota["path"] %></code></strong>
+            <span class="epic-state"><%= label %></span>
           </div>
-        <% end %>
-        <% if quota["report_stale"] %>
-          <div class="text-secondary mt-1">
-            最后更新：<%= quota["report_timestamp"].positive? ? Time.at(quota["report_timestamp"]).getlocal.strftime("%Y-%m-%d %H:%M") : "未知" %>
+          <% if percent %>
+            <progress max="100" value="<%= percent.clamp(0, 100) %>"
+              aria-label="<%= host %> <%= quota["path"] %> 使用率"><%= percent %>%</progress>
+          <% end %>
+          <div class="epic-volume-data">
+            <span>已用 <b><%= number_to_human_size(used * 1024) %></b></span>
+            <% if percent %>
+              <span><%= soft.positive? ? "软限额" : "硬限额" %> <%= number_to_human_size(limit * 1024) %></span>
+              <b><%= percent %>%</b>
+            <% else %>
+              <span>无限额</span>
+            <% end %>
           </div>
-        <% end %>
-      </div>
-    <% end %>
-  </div>
-<% end %>
+          <% if soft.positive? %>
+            <small>硬限额 <%= hard.positive? ? number_to_human_size(hard * 1024) : "未设置" %></small>
+          <% end %>
+          <% if quota["epic_status"] == "soft_limit" && grace.positive? %>
+            <small>宽限期截止 <%= Time.at(grace).getlocal.strftime("%Y-%m-%d %H:%M") %></small>
+          <% end %>
+          <% if quota["report_stale"] %>
+            <small>最后更新 <%= stamp.positive? ? Time.at(stamp).getlocal.strftime("%Y-%m-%d %H:%M") : "未知" %></small>
+          <% end %>
+        </li>
+      <% end %>
+    </ul>
+  <% end %>
+</section>

@@ -110,14 +110,9 @@
     mode: "0644"
   notify: Restart all user PUNs
 
-- name: Install the dashboard behavior configuration
-  ansible.builtin.template:
-    src: ondemand.yml.j2
-    dest: "{{ ood_configuration_directory }}/ondemand.d/epic.yml"
-    owner: root
-    group: root
-    mode: "0644"
-  notify: Restart all user PUNs
+- name: Publish the EPIC dashboard
+  ansible.builtin.import_tasks: dashboard.yml
+  tags: [epic_user_dashboard]
 
 - name: Install the dismissible EPIC announcement
   ansible.builtin.template:
@@ -150,15 +145,6 @@
   ansible.builtin.template:
     src: dashboard.env.j2
     dest: "{{ ood_configuration_directory }}/apps/dashboard/env"
-    owner: root
-    group: root
-    mode: "0644"
-  notify: Restart all user PUNs
-
-- name: Install the EPIC disk quota status widget
-  ansible.builtin.template:
-    src: epic_disk_quota_status.html.erb.j2
-    dest: "{{ ood_configuration_directory }}/apps/dashboard/views/widgets/_epic_disk_quota_status.html.erb"
     owner: root
     group: root
     mode: "0644"

@@ -131,6 +131,18 @@ input[type=checkbox] { height: 16px; width: 16px; margin: 0; accent-color: var(-
 #pending { display: grid; gap: 20px; grid-template-columns: minmax(0,1fr) minmax(350px,36%); align-items: start }
 .content { padding: 22px }
 #commands { margin-top: 20px }
+.terminal { border-top: 1px solid var(--line); margin-top: 18px }
+.terminal summary { padding: 13px 0 0; color: var(--accent); font-size: 13px; list-style: disclosure-closed inside }
+.terminal[open] summary { list-style-type: disclosure-open }
+#deployment { margin-top: 16px; font-size: 13px; overflow-wrap: anywhere }
+#deployment .actions { flex-wrap: wrap; margin-top: 16px }
+#deployment p { margin-bottom: 8px }
+#deployment .scope { padding: 12px 0; border-top: 1px solid var(--line) }
+#deployment .scope summary { list-style: disclosure-closed inside; padding: 5px 0 }
+#deployment .scope details[open] summary { list-style-type: disclosure-open }
+#deployment .job { border-radius: 7px; background: var(--tint); color: var(--accent); padding: 12px; margin: 12px 0 }
+#deployment .job.running { background: #edf4ff; color: #325887 }
+#deployment .job.failed, #deployment .job.interrupted { background: #fff0ee; color: var(--bad) }
 pre { padding: 12px; margin: 6px 0 17px; color: #c0f4e9; background: #19323c; border-radius: 8px; font: 13px/1.6 Consolas,monospace; white-space: pre-wrap; overflow-wrap: anywhere }
 details { border-bottom: 1px solid var(--line) }
 details:last-child { border: none }
