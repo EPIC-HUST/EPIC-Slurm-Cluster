@@ -22,6 +22,9 @@
       SSH preflight failed for {{ item.name }} on {{ inventory_hostname }};
       run playbooks/users.yml successfully before managing SSH access.
     quiet: true
-  loop: "{{ cluster_users }}"
+  loop: "{{ ssh_users }}"
   loop_control:
     label: "{{ item.name }}"
+  when: >-
+    not ansible_check_mode or item.name in ansible_facts.getent_passwd or
+    epic_plan is not defined or item.name not in epic_plan.identity.get(inventory_hostname, [])

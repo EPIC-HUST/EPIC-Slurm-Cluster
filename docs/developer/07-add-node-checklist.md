@@ -34,8 +34,8 @@ nav_order: 7
 
 - [ ] 在 `ansible/inventory/hosts.yml` 的正确计算节点组中加入稳定主机名；GPU 节点同时加入 `gpu_nodes`。
 - [ ] 新建 `ansible/inventory/host_vars/<节点名>.yml`，按实测硬件填写 Slurm CPU、内存和 GRES 等资源数据。
-- [ ] 在 `ansible/vars/slurm_partitions.yml` 新增与节点同名的分区，填写 `host`、`management_class`、`allowed_accounts`、`allowed_users` 和 `denied_users`。
-- [ ] 检查 `ansible/vars/users.yml` 中需要访问该节点的 `ssh_access`；SSH 访问与 Slurm 提交权限分别声明，不能互相替代。
+- [ ] 在 `ansible/vars/slurm_partitions.yml` 新增与节点同名的分区，填写 `host` 和 `management_class`。
+- [ ] 在 `epic-user` 中为需要使用该节点的人配置 `--access`；SSH 访问与 Slurm 提交权限分别声明，不能互相替代。
 - [ ] 如需新的 Account 或 QoS，先在对应声明文件中定义，再为分区建立 Association；不要在生产数据库中留下未声明的手工条目。
 - [ ] 确认 inventory 驱动的 Prometheus target、OOD 节点入口和 GPU exporter 选择只包含预期节点。
 

@@ -1,8 +1,5 @@
-{#
-  This block is rendered once per user on the controller. The controller is
-  always reachable; compute hosts are limited to that user's ssh_access list.
-#}
-{% set ssh_hosts = (groups['controllers'] + (ssh_config_user.ssh_access | default([]))) | unique | sort %}
+{% set grants = ssh_config_user.access | dict2items | selectattr('value', 'contains', 'ssh') | map(attribute='key') | list %}
+{% set ssh_hosts = (groups['controllers'] + grants) | unique | sort if not ssh_config_user.disabled else [] %}
 {% for host_name in ssh_hosts %}
 Host {{ host_name }}
     HostName {{ host_name }}

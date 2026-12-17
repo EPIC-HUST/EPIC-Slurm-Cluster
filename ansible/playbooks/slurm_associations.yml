@@ -2,7 +2,7 @@
 # Synchronize SlurmDBD Accounts, Job QoS, and host-specific user Associations.
 # This playbook uses MUNGE through sacctmgr and needs no database credentials.
 - name: Synchronize Slurm accounting policy and partition associations
-  hosts: controllers
+  hosts: "{{ ('controllers' if epic_plan.slurm and not epic_plan.automatic else 'all:!all') if epic_plan is defined else 'controllers' }}"
   gather_facts: false
   any_errors_fatal: true
   vars_files:

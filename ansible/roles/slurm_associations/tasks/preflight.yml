@@ -39,6 +39,7 @@
     that:
       - item.slurm_account is defined
       - item.slurm_account in slurm_declared_account_names
+      - item.access.keys() | difference(slurm_partitions | map(attribute='host') | list) | length == 0
     fail_msg: >-
       User {{ item.name }} must name exactly one Account from
       vars/slurm_accounts.yml in slurm_account.
@@ -51,12 +52,8 @@
   ansible.builtin.assert:
     that:
       - item.host in groups['compute_nodes']
-      - item.allowed_accounts | difference(slurm_declared_account_names) | length == 0
-      - item.allowed_users | difference(slurm_declared_user_names) | length == 0
-      - item.denied_users | difference(slurm_declared_user_names) | length == 0
     fail_msg: >-
-      Partition {{ item.name }} references an unknown compute host, Account,
-      or user.
+      Partition {{ item.name }} references an unknown compute host.
     quiet: true
   loop: "{{ slurm_partitions }}"
   loop_control:

@@ -1,32 +1,15 @@
 ---
-# Slurm submission permissions are declared independently from SSH access.
+# Partition topology only. Per-host grants live in the controller registry.
 # Resource limits belong to Account declarations, not partition declarations.
 slurm_partitions:
   - name: epic-cluster-compute-a100-01
     host: epic-cluster-compute-a100-01
     management_class: controlled
-    allowed_accounts:
-      - epic-rl
-      - cgcl
-      - mllms
-      - cv3d
-      - nue
-      - individual
-    allowed_users: []
-    denied_users: []
 
   - name: epic-cluster-compute-rtx4070-01
     host: epic-cluster-compute-rtx4070-01
     management_class: free
-    allowed_accounts:
-      - epic-rl
-    allowed_users: []
-    denied_users: []
 
   - name: epic-cluster-compute-rtx4070-02
     host: epic-cluster-compute-rtx4070-02
     management_class: free
-    allowed_accounts:
-      - epic-rl
-    allowed_users: []
-    denied_users: []

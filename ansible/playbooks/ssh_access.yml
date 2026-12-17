@@ -2,7 +2,7 @@
 # Three ordered plays ensure all accounts validate before key generation or any
 # authorized_keys modification begins.
 - name: Validate users before managing SSH access
-  hosts: all
+  hosts: "{{ (epic_plan.ssh.keys() | list | join(',') or 'all:!all') if epic_plan is defined else 'all' }}"
   gather_facts: false
   any_errors_fatal: true
   vars_files:
@@ -16,7 +16,7 @@
 - name: Generate and read cluster keys on the controller
   # Private keys remain on the controller. Only public keys are exposed as an
   # in-memory host fact for the distribution play.
-  hosts: controllers
+  hosts: "{{ 'controllers' if epic_plan is not defined or epic_plan.ssh else 'all:!all' }}"
   gather_facts: false
   any_errors_fatal: true
   vars_files:
@@ -28,9 +28,8 @@
         tasks_from: key_source
 
 - name: Synchronize managed SSH authorization on every host
-  # Controllers authorize all users; compute nodes follow each user's explicit
-  # ssh_access inventory-hostname list.
-  hosts: all
+  # Controllers authorize active users. Compute hosts require an SSH grant.
+  hosts: "{{ (epic_plan.ssh.keys() | list | join(',') or 'all:!all') if epic_plan is defined else 'all' }}"
   gather_facts: false
   any_errors_fatal: true
   vars_files:

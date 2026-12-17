@@ -5,7 +5,7 @@
   ansible.builtin.stat:
     path: "{{ item.home }}"
     follow: false
-  loop: "{{ cluster_users }}"
+  loop: "{{ identity_users }}"
   loop_control:
     label: "{{ item.name }}"
   register: epic_identity_home_checks
@@ -21,7 +21,8 @@
             access_groups,
             ansible_facts.getent_passwd,
             ansible_facts.getent_group,
-            epic_identity_home_checks.results
+            epic_identity_home_checks.results,
+            identity_users
           )
       }}
 

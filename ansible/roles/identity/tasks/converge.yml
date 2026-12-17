@@ -5,7 +5,7 @@
     name: "{{ item.name }}"
     gid: "{{ item.gid }}"
     state: present
-  loop: "{{ cluster_users }}"
+  loop: "{{ identity_users }}"
   loop_control:
     label: "{{ item.name }}"
 
@@ -27,10 +27,16 @@
     uid: "{{ item.uid }}"
     group: "{{ item.name }}"
     home: "{{ item.home }}"
-    shell: "{{ item.shell }}"
+    shell: "{{ '/usr/sbin/nologin' if item.disabled else item.shell }}"
+    # Preserve external deadlines on undated accounts unless explicitly renewed.
+    expires: >-
+      {{ 1 if item.disabled else item.expiry_epoch if item.expiry_epoch else
+         (-1 if (item.name in (epic_plan.clear_dates | default([]))) or
+           (item.name in ansible_facts.getent_passwd and
+            ansible_facts.getent_passwd[item.name][5] == '/usr/sbin/nologin') else omit) }}
     create_home: true
     state: present
-  loop: "{{ cluster_users }}"
+  loop: "{{ identity_users }}"
   loop_control:
     label: "{{ item.name }}"
 
@@ -39,7 +45,7 @@
   ansible.builtin.getent:
     database: group
 
-# Only the five managed access groups are made exact. Supplementary groups not
+# Only the managed access groups are made exact. Supplementary groups not
 # listed in access_groups, such as sudo or docker, remain under local control.
 - name: Synchronize exact membership of managed access groups
   # gpasswd --members replaces membership only for this managed access group and

@@ -7,122 +7,98 @@ nav_order: 1
 
 # 用户管理
 
-管理员负责维护使用者名单、访问范围和使用权限。用户的 Linux 身份、SSH 主机权限、Slurm Account、分区 Association 和 OOD 账号分别对应不同配置入口。
+在 OOD Shell 登录控制节点，使用 `sudo epic-user` 管理用户。上线前由超级管理员完成[清单迁移](../developer/02-ansible.md#registry)。日常变更保存在控制节点，管理员无需克隆仓库。
 
-## 用户信息
+## 查询与筛选
 
-用户身份和组织归属记录在：
-
-```Shell
-ansible/vars/users.yml
+```bash
+sudo epic-user list
+sudo epic-user list --group EPIC-RL
+sudo epic-user list --account epic-rl --right slurm --host epic-cluster-compute-rtx4070-01
+sudo epic-user show exampleuser
+sudo epic-user history --last 10
 ```
 
-常用字段包括：
-
-- `name`：Linux、Slurm 和 OOD 使用的用户名；
-- `uid`、`gid`：集群主机统一的数字身份；
-- `groups`：Linux access group；
-- `slurm_account`：用户所属的 Slurm Account，定义在`ansible/vars/slurm_accounts.yml`中；
-- `ssh_access`：用户可以 SSH 访问的计算主机，定义在`ansible/inventory/hosts.yml`中。
-
-用户与组的 UID/GID 按组织分段，当前分段和说明见[用户与组 ID 说明](../id_table_example.md)。
-
-Linux 私有组用于文件所有权，Slurm Account 用于调度和使用统计，两者分别维护。
+查询显示清单中的期望配置。用 `plan` 查看待部署范围，用 `check` 检查节点和 SlurmDBD。历史记录包含操作人、时间和修改前后的配置。
 
 ## 新增用户
 
-在 `cluster_users` 中复制下面的完整条目，并替换用户名、未占用的 UID/GID、
-Account、Linux access group 和 SSH 主机：
+先按[用户与组 ID 说明](../id_table_example.md)选择未使用的 UID。以下示例为用户分配两个 Linux 组和一个 Slurm 记账账户。
 
-```yaml
-- name: <exampleuser>
-  uid: 10099
-  gid: 10099
-  slurm_account: epic-rl
-  home: /home/<exampleuser>
-  shell: /bin/bash
-  groups:
-    - EPIC-RL
-  ssh_access:
-    - epic-cluster-compute-a100-01
+```bash
+sudo epic-user add exampleuser --uid 10099 --account epic-rl \
+  --groups EPIC-RL,CGCL \
+  --access epic-cluster-compute-a100-01=ssh,slurm \
+  --access epic-cluster-compute-rtx4070-01=slurm
 ```
 
-其中 `groups` 必须引用 `users.yml` 中已有的 `access_groups`，`slurm_account`
-必须引用 `slurm_accounts.yml` 中已有的 Account。新增组织时，先在这两个清单中
-声明对应的 access group 和 Slurm Account。
+私有 GID 与 UID 一致。用户目录为 `/home/<用户名>`，默认 shell 为 `/bin/bash`。活动用户默认获得控制节点受管 SSH 公钥。计算节点逐台授权，未列出的节点默认无权限。Slurm Account 用于资源记账和限额，加入组织不会自动授予任何分区。
 
-完整流程如下：
+## 有效期与续期
 
-1. 在 GitHub 修改 `ansible/vars/users.yml`，为用户分配未占用的 UID/GID，
-   并填写完整用户条目。
-2. 按需更新 `ansible/vars/slurm_partitions.yml`。如果用户的 Account 已在目标
-   分区的 `allowed_accounts` 中，不需要修改；只有目标分区按 `allowed_users`
-   单独授权，或 Account 尚未获得授权时才需要更新。
-3. 并按[管理员命令](commands.md)同步控制节点仓库。
+`add` 可以选用 `--expires YYYY-MM-DD`、`--valid-days N` 或 `--permanent`。不传时默认长期有效。旧清单迁移不推测创建日期，也不自动设置截止日。
 
-   ```bash
-   sudo /usr/bin/git \
-   -C /srv/epic/repos/EPIC-Slurm-Cluster \
-   status
-
-   sudo /usr/bin/git \
-   -C /srv/epic/repos/EPIC-Slurm-Cluster \
-   log --oneline -n 20
-
-   sudo /usr/bin/git \
-   -C /srv/epic/repos/EPIC-Slurm-Cluster \
-   pull --ff-only origin main
-   ```
-4. 运行 `user_onboarding.yml`，一次完成身份、SSH、Slurm Association、磁盘配额
-   和 OOD 配置：
-
-   ```bash
-   # 运行检查，避免错误
-   sudo /usr/bin/env \
-   ANSIBLE_CONFIG=/srv/epic/repos/EPIC-Slurm-Cluster/ansible/ansible.cfg \
-   /usr/bin/ansible-playbook \
-   /srv/epic/repos/EPIC-Slurm-Cluster/ansible/playbooks/user_onboarding.yml \
-   --check
-   # 此处应当观察到没有出现语法错误。提示ssh连接失败是正常的，因为还没有创建用户。
-
-   # 运行脚本，同步配置
-   sudo /usr/bin/env \
-   ANSIBLE_CONFIG=/srv/epic/repos/EPIC-Slurm-Cluster/ansible/ansible.cfg \
-   /usr/bin/ansible-playbook \
-   /srv/epic/repos/EPIC-Slurm-Cluster/ansible/playbooks/user_onboarding.yml
-   # 此处应当观察到没有错误出现；随后实际登录并提交一次任务验收。
-   ```
-5. 为用户创建 OOD 密码。用户名必须与Linux用户名完全一致才能正确获取访问权限：
-
-   ```bash
-   sudo /usr/bin/htpasswd /etc/ood/auth/htpasswd <username>
-   ```
-   <span style="color:red">创建密码时要求用户使用强密码，用简单密码的被发现了会被我干掉。（干掉计数：3）</span>
-
-`user_onboarding.yml` 的固定顺序是：
-
-```text
-users.yml → ssh_access.yml → slurm_associations.yml → disk_quotas.yml → ood.yml
+```bash
+sudo epic-user add visitor --uid 10901 --account epic-rl --groups EPIC-RL \
+  --access epic-cluster-compute-rtx4070-01=slurm --valid-days 90
+sudo epic-user list --expiring 30
+sudo epic-user list --expired
+sudo epic-user show visitor
 ```
 
-OOD 密码是整个流程中唯一保留的交互式步骤。
+日期按北京时间计算，截止日是**不再有效的第一天**。例如 `--expires 2028-07-01` 表示最后可用日为 2028 年 6 月 30 日。剩余 30 天内显示 `expiring`，到期后显示 `expired`。下列续期方式任选其一。
 
-## 调整访问权限
+```bash
+sudo epic-user renew visitor --expires 2028-07-01
+sudo epic-user renew visitor --days 90
+sudo epic-user renew visitor --permanent
+```
 
-用户主机权限由 `ssh_access` 和 Slurm 分区授权共同决定：
+按天续期从当前截止日和今天中较晚的一天起算。已停用用户可续期，仍需单独执行 `enable` 才能恢复。仅执行 `enable` 不能延长已过期的有效期。管理员名单中的用户须保持永久有效。
 
-- SSH 权限来自用户的 `ssh_access`；
-- Slurm 权限来自分区的 `allowed_accounts`、`allowed_users` 和 `denied_users`；
-- OOD 主机列表根据 Slurm 分区授权生成。
+**开通和续期需要执行下方的检查与部署。** 未部署的续期不会阻止旧日期生效。定时器在北京时间 00:05 检查已部署的清单。可以用 `sudo epic-user expire --check` 预览本次到期回收，使用 `sudo epic-user expire` 立即处理。到期会移除 OOD 密码、禁止新提交、取消仍在排队的作业，保留正在运行的作业和用户文件。现有登录会话不会被强制终止。恢复已过期账户后需重新设置 OOD 密码，已取消的作业不会自动恢复。
 
-## 用户离开集群
+## 修改权限
 
-用户离开时按以下顺序处理：
+每个 `--access` 替换一台主机的完整授权。可以填写 `ssh`、`slurm`、`ssh,slurm` 或 `none`。未指定的主机保持原样。`--groups` 替换全部受管附加组，空字符串表示清空。
 
-1. 通知开发者锁定或停用 Linux 身份；
-2. 从目标分区收回 SSH 和 Slurm 权限；
-3. 处理运行中和排队中的作业；
-4. 保留历史 Account 和作业记录；
-5. 根据数据保留政策处理用户文件。
+```bash
+sudo epic-user edit exampleuser --access epic-cluster-compute-rtx4070-01=ssh,slurm
+sudo epic-user edit exampleuser --access epic-cluster-compute-a100-01=none
+sudo epic-user edit exampleuser --groups CGCL --account cgcl
+```
 
-用户主目录和实验数据的删除属于明确的生命周期操作，需要单独确认。
+SSH 变更更新受管公钥、控制节点 SSH 配置和 OOD Remote Files。用户自行添加的公钥不会被删除。Slurm 变更更新 SlurmDBD 和 OOD 分区菜单。正在使用的关联会阻止移除，先检查运行和排队作业。
+
+## 检查和部署
+
+```bash
+sudo epic-user validate
+sudo epic-user plan
+sudo epic-user check
+sudo epic-user apply
+```
+
+一次部署处理所有已保存的变更。多人操作时可以将 `plan` 返回的版本号传给 `sudo epic-user apply --revision 12`（示例版本为 12）。如果期间有人修改清单，部署会中止。检查模式不会创建账户或分发密钥，新用户尚不存在时可能出现属主检查警告。正式执行后核对用户登录和作业提交，新增用户还需[交互设置 OOD 密码](commands.md#修改-ood-密码)。
+
+计算节点离线时，在 `plan`、`check` 和 `apply` 使用同样的 `--defer` 参数。
+
+```bash
+sudo epic-user plan  --defer epic-cluster-compute-a100-01
+sudo epic-user check --defer epic-cluster-compute-a100-01
+sudo epic-user apply --defer epic-cluster-compute-a100-01
+```
+
+`pending` 中的操作保留到下次不带该参数的部署。延后只影响该机上的本地任务，Slurm 关联仍在控制节点更新。离线节点恢复后应先补齐身份、SSH 和配额，再恢复调度。到期任务会保留已延后的主机，不执行每日全量部署。
+
+## 停用和恢复
+
+```bash
+sudo epic-user disable exampleuser
+sudo epic-user check
+sudo epic-user apply
+```
+
+停用保留 UID、数据和原授权记录。部署会设置账户过期和禁止登录的 shell，撤销受管组、集群公钥及分区授权，移除 OOD 密码条目。已有会话和作业需另行处理。任何失败或延后的任务都要复查，不能据此认定全部权限已收回。
+
+恢复使用 `sudo epic-user enable exampleuser`，检查并部署后重新设置 OOD 密码。工具不删除主目录，不提供改名和修改既有 UID 的命令。

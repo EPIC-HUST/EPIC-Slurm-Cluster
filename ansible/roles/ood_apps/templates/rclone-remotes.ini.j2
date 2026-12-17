@@ -1,4 +1,4 @@
-{% for host_name in ood_rclone_user.ssh_access | default([]) | sort %}
+{% for host_name in ood_rclone_user.access | sort if not ood_rclone_user.disabled and "ssh" in ood_rclone_user.access[host_name] %}
 [{{ host_name }}]
 type = sftp
 host = {{ host_name }}

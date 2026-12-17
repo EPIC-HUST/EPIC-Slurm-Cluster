@@ -1,0 +1,44 @@
+---
+- name: Install the generated OOD host and resource menu
+  ansible.builtin.template:
+    src: partitions.yml.j2
+    dest: "{{ ood_configuration_directory }}/site.d/partitions.yml"
+    owner: root
+    group: root
+    mode: "0644"
+  # IAPP forms read this file per request. Only a portal deployment restarts PUNs.
+  when: epic_plan is not defined or epic_plan.slurm
+
+- name: Create per-user rclone configuration directories
+  ansible.builtin.file:
+    path: "/home/{{ item.name }}/.config/rclone"
+    state: directory
+    owner: "{{ item.name }}"
+    group: "{{ item.name }}"
+    mode: "0700"
+  loop: "{{ ssh_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Add only SSH-authorized compute hosts to each user's Remote Files
+  ansible.builtin.blockinfile:
+    path: "/home/{{ item.name }}/.config/rclone/rclone.conf"
+    marker: "# {mark} ANSIBLE MANAGED EPIC OOD REMOTES"
+    block: "{{ lookup('template', 'rclone-remotes.ini.j2') }}"
+    create: true
+    owner: "{{ item.name }}"
+    group: "{{ item.name }}"
+    mode: "0600"
+  loop: "{{ ssh_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+  vars:
+    ood_rclone_user: "{{ item }}"
+
+- name: Remove disabled portal logins without storing or logging password hashes
+  ansible.builtin.lineinfile:
+    path: "{{ ood_authentication_file }}"
+    regexp: "^{{ item.name | regex_escape }}:"
+    state: absent
+  loop: "{{ ssh_users | selectattr('disabled') | list }}"
+  no_log: true

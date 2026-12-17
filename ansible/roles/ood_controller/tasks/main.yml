@@ -37,40 +37,8 @@
       group: "{{ ood_quota_writer_user }}"
       mode: "0755"
 
-- name: Create each user's private OOD context root
-  ansible.builtin.file:
-    path: "{{ ood_shared_root }}/users/{{ item.name }}/ondemand/data/sys"
-    state: directory
-    owner: "{{ item.name }}"
-    group: "{{ item.name }}"
-    mode: "0700"
-  loop: "{{ cluster_users }}"
-  loop_control:
-    label: "{{ item.name }}"
-
-# Keep the two explicit loops readable; these directories have different OOD
-# consumers and are intentionally not inferred from application source trees.
-- name: Create dashboard session roots
-  ansible.builtin.file:
-    path: "{{ ood_shared_root }}/users/{{ item.name }}/ondemand/data/sys/dashboard"
-    state: directory
-    owner: "{{ item.name }}"
-    group: "{{ item.name }}"
-    mode: "0700"
-  loop: "{{ cluster_users }}"
-  loop_control:
-    label: "{{ item.name }}"
-
-- name: Create Job Composer roots
-  ansible.builtin.file:
-    path: "{{ ood_shared_root }}/users/{{ item.name }}/ondemand/data/sys/myjobs"
-    state: directory
-    owner: "{{ item.name }}"
-    group: "{{ item.name }}"
-    mode: "0700"
-  loop: "{{ cluster_users }}"
-  loop_control:
-    label: "{{ item.name }}"
+- name: Reconcile OOD user configuration
+  ansible.builtin.import_tasks: users.yml
 
 - name: Create the live OOD password file only when it does not exist
   ansible.builtin.copy:

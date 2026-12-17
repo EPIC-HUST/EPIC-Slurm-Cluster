@@ -1,10 +1,8 @@
 ---
-# The owner is initially the only superadministrator and cluster operator.
-# Add the future deputy and the remaining operators here after their cluster
-# accounts already exist in users.yml.
+# Administrator identities must already be deployed and permanent.
 epic_superadministrators:
   - liuhongbo
-  - guoliang 
+  - guoliang
 
 epic_operators:
   - yinjiajie
@@ -12,9 +10,5 @@ epic_operators:
   - lijiahui
   - liuyiming
 
-# The deployment checkout stays owned by the existing administrator account.
-# Operators may update its protected main branch and run only listed playbooks.
+# Only infrastructure administrators may update this checkout.
 epic_deployment_repository: /srv/epic/repos/EPIC-Slurm-Cluster
-epic_ansible_directory: "{{ epic_deployment_repository }}/ansible"
-epic_git_remote: origin
-epic_git_branch: main

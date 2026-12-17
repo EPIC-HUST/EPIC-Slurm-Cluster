@@ -131,6 +131,22 @@
              slurm_cluster_name
            ) }}
 
+- name: Stop if an incremental run would change another user's Slurm grants
+  ansible.builtin.assert:
+    that:
+      - affected_users | difference(epic_plan.slurm_users) | length == 0
+    fail_msg: >-
+      Unrelated Slurm drift detected for
+      {{ affected_users | difference(epic_plan.slurm_users) }}. Review check --full.
+    quiet: true
+  vars:
+    affected_users: >-
+      {{ ((slurm_association_plan.add_associations
+           + slurm_association_plan.update_associations
+           + slurm_association_plan.remove_associations) | map(attribute='user') | list)
+         + (slurm_default_account_plan | map(attribute='name') | list) }}
+  when: epic_plan is defined and not epic_plan.full
+
 - name: Read running and pending jobs before planning removals
   ansible.builtin.command:
     argv:

@@ -9,7 +9,7 @@
 {% set node = hostvars[partition.host] %}
 {% set authorized = namespace(users=[]) %}
 {% for user in cluster_users %}
-{% if (user.name in partition.allowed_users or user.slurm_account in partition.allowed_accounts) and user.name not in partition.denied_users %}
+{% if not user.disabled and 'slurm' in user.access.get(partition.host, []) %}
 {% set authorized.users = authorized.users + [user.name] %}
 {% endif %}
 {% endfor %}
@@ -22,7 +22,7 @@
   mem_max_gb: {{ (node.slurm_real_memory / 1024) | int }}
   gpu_max: {{ node.slurm_gpu_count | default(0) }}
   gpu_shards_per_gpu: {{ node.slurm_gpu_shards_per_gpu | default(0) }}
-  allowed_users:
+  allowed_users:{{ " []" if not authorized.users else "" }}
 {% for username in authorized.users | sort %}
     - "{{ username }}"
 {% endfor %}

@@ -22,10 +22,15 @@ from slurm_associations import (  # noqa: E402
 )
 
 
+A100 = "epic-cluster-compute-a100-01"
+RTX = "epic-cluster-compute-rtx4070-01"
 USERS = [
-    {"name": "liuhongbo", "slurm_account": "epic-rl"},
-    {"name": "yinjiajie", "slurm_account": "epic-rl"},
-    {"name": "wangjiaxiang", "slurm_account": "nue"},
+    {"name": "liuhongbo", "slurm_account": "epic-rl", "disabled": False,
+     "access": {A100: ["slurm"], RTX: ["slurm"]}},
+    {"name": "yinjiajie", "slurm_account": "epic-rl", "disabled": False,
+     "access": {A100: ["slurm"], RTX: ["ssh"]}},
+    {"name": "wangjiaxiang", "slurm_account": "nue", "disabled": False,
+     "access": {A100: ["slurm"]}},
 ]
 
 ACCOUNTS = [
@@ -37,25 +42,29 @@ ACCOUNTS = [
     },
 ]
 
-PARTITIONS = [
-    {
-        "name": "epic-cluster-compute-a100-01",
-        "host": "epic-cluster-compute-a100-01",
-        "allowed_accounts": ["epic-rl", "nue"],
-        "allowed_users": [],
-        "denied_users": [],
-    },
-    {
-        "name": "epic-cluster-compute-rtx4070-01",
-        "host": "epic-cluster-compute-rtx4070-01",
-        "allowed_accounts": [],
-        "allowed_users": ["liuhongbo"],
-        "denied_users": [],
-    },
-]
+PARTITIONS = [{"name": h, "host": h} for h in (A100, RTX)]
 
 
 class SlurmAssociationPlannerTests(unittest.TestCase):
+    def test_no_default_account_write_for_disabled_or_ssh_only_users(self):
+        users = [dict(USERS[0], disabled=True), dict(USERS[1], access={RTX: ["ssh"]})]
+        state = build_desired_state(users, ACCOUNTS, PARTITIONS)
+        self.assertEqual(state["users"], [])
+        self.assertEqual(state["authorization_matrix"], {A100: [], RTX: []})
+        self.assertEqual(len(state["managed_users"]), 2)
+
+    def test_expiration_preserves_association_but_hides_partition(self):
+        """The separate submission gate lets running jobs finish."""
+        user = dict(USERS[0], disabled=True, expired=True)
+        state = build_desired_state([user], ACCOUNTS, PARTITIONS)
+        self.assertFalse(state["authorization_matrix"][A100])
+        rows = [f"epic|epic-rl|liuhongbo|{A100}|1||"]
+        work = plan_association_changes(state, rows, "epic")
+        self.assertFalse(work["remove_associations"] or work["add_associations"])
+        user["expired"] = False
+        state = build_desired_state([user], ACCOUNTS, PARTITIONS)
+        self.assertEqual(len(plan_association_changes(state, rows, "epic")["remove_associations"]), 1)
+
     def test_blank_partition_selector_is_explicit(self) -> None:
         self.assertEqual(slurm_partition_argument(""), 'Partition=""')
         self.assertEqual(

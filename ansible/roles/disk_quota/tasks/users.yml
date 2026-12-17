@@ -1,0 +1,75 @@
+---
+- name: Verify quota accounting is enabled for each managed filesystem
+  ansible.builtin.command:
+    argv:
+      - quotaon
+      - -p
+      - "{{ item.filesystem }}"
+  register: disk_quota_status
+  check_mode: false
+  environment:
+    LC_ALL: C
+  changed_when: false
+  failed_when: >-
+    disk_quota_status.stdout_lines
+    | select('match', '^user quota on .* is on$')
+    | list
+    | length == 0
+  loop: "{{ disk_quotas }}"
+  loop_control:
+    label: "{{ item.filesystem }}"
+
+- name: Set quota grace periods
+  ansible.builtin.command:
+    argv:
+      - setquota
+      - -t
+      - "{{ item.grace_period_seconds }}"
+      - "{{ item.grace_period_seconds }}"
+      - "{{ item.filesystem }}"
+  loop: "{{ disk_quotas }}"
+  loop_control:
+    label: "{{ item.filesystem }}"
+  changed_when: false
+  when: epic_plan is not defined
+
+- name: Read existing user limits without changing quota records
+  ansible.builtin.command:
+    argv:
+      - repquota
+      - -u
+      - -n
+      - -p
+      - -v
+      - "{{ item.filesystem }}"
+  environment:
+    LC_ALL: C
+  register: disk_quota_reports
+  check_mode: false
+  changed_when: false
+  loop: "{{ disk_quotas }}"
+  loop_control:
+    label: "{{ item.filesystem }}"
+
+- name: Apply only new or changed block and inode quotas
+  ansible.builtin.command:
+    argv:
+      - setquota
+      - -u
+      - "{{ user.name }}"
+      - "{{ (quota.soft_gib | int) * 1024 * 1024 }}"
+      - "{{ (quota.hard_gib | int) * 1024 * 1024 }}"
+      - 0
+      - 0
+      - "{{ quota.filesystem }}"
+  loop: "{{ disk_quota_reports.results | product(quota_users) | list }}"
+  vars:
+    quota: "{{ item.0.item }}"
+    user: "{{ item.1 }}"
+  loop_control:
+    label: "{{ user.name }} on {{ quota.filesystem }}"
+  # Rewriting an unchanged record can disturb an existing grace deadline.
+  when: >-
+    item.0.stdout | quota_limits_differ(
+      user.uid, (quota.soft_gib | int) * 1024 * 1024,
+      (quota.hard_gib | int) * 1024 * 1024)

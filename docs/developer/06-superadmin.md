@@ -19,7 +19,13 @@ nav_order: 6
 - 首次初始化网络、NFS、文件系统配额和控制节点；
 - 执行 `site.yml`、数据库迁移和紧急回滚。
 
-业务管理员不拥有上述权限。GitHub 分支保护和 PR 审核是持久配置变更的审计边界。
+部署仓库的 Git 更新和直接执行 Ansible 由超级管理员负责。业务管理员使用 `sudo epic-user` 管理普通用户、部署变更和交互式设置普通账户的 OOD 密码。管理员密码由超级管理员核对身份后在控制节点单独处理。
+
+### 从旧版管理员权限切换
+
+1. 由超级管理员备份旧清单、更新经过审核的部署仓库并完成[用户清单迁移](02-ansible.md#registry)。确保业务管理员无法写入部署仓库及上级目录。
+2. 运行下方的管理员工作包。安装 `epic-user` 后，该工作包使用 `visudo` 校验并替换 `/etc/sudoers.d/epic-operators`，同时撤销旧 Git、Ansible 和通配密码编辑授权。仅更新仓库不会改变线上 sudoers。
+3. 对普通业务管理员执行 `sudo -l -U <用户名>`，确认只授予 `/usr/local/sbin/epic-user`，并排查用户直接获得的授权和其他 sudo 组。检查普通管理员无法编辑部署脚本。Slurm 的 Operator 权限独立管理。
 
 ## 新增节点
 
@@ -27,9 +33,9 @@ nav_order: 6
 
 ## 管理员权限收敛
 
-管理员名单位于 `ansible/vars/administrators.yml`，用户身份必须先存在于 `ansible/vars/users.yml`。新增或撤销管理员时：
+管理员名单位于 `ansible/vars/administrators.yml`，用户身份必须先通过 `epic-user` 部署到控制节点。新增或撤销管理员时：
 
-1. 先修改并合并身份和管理员清单；
+1. 先使用 `epic-user` 将用户设为永久有效并部署，再修改并合并管理员清单；
 2. 保留被撤销管理员的用户条目；
 3. 运行管理员工作包检查和部署；
 4. 用户重新登录，使新的 Linux 组成员关系生效；

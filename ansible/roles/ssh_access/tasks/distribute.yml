@@ -5,7 +5,7 @@
   ansible.builtin.set_fact:
     epic_ssh_authorized_user_names: >-
       {{
-        cluster_users
+        ssh_users
         | epic_ssh_authorized_users(inventory_hostname, groups['controllers'])
       }}
     epic_ssh_public_key_source: >-
@@ -39,7 +39,7 @@
     owner: "{{ item.name }}"
     group: "{{ item.name }}"
     mode: "0700"
-  loop: "{{ cluster_users }}"
+  loop: "{{ ssh_users }}"
   loop_control:
     label: "{{ item.name }}"
   when:
@@ -58,7 +58,7 @@
     marker: "# {mark} ANSIBLE MANAGED EPIC CLUSTER KEY"
     block: "{{ epic_ssh_public_key_source[item.name] }}"
     state: present
-  loop: "{{ cluster_users }}"
+  loop: "{{ ssh_users }}"
   loop_control:
     label: "{{ item.name }}"
   when:
@@ -71,27 +71,27 @@
   # of relying on a conventional id_ed25519 filename.
   ansible.builtin.blockinfile:
     path: "{{ item.home }}/.ssh/config"
-    create: true
+    create: "{{ not item.disabled }}"
     owner: "{{ item.name }}"
     group: "{{ item.name }}"
     mode: "0600"
     marker: "# {mark} ANSIBLE MANAGED EPIC SSH CLIENT CONFIG"
     block: "{{ lookup('ansible.builtin.template', 'client_config.j2') }}"
-    state: present
+    state: "{{ 'absent' if item.disabled else 'present' }}"
   vars:
     ssh_config_user: "{{ item }}"
-  loop: "{{ cluster_users }}"
+  loop: "{{ ssh_users }}"
   loop_control:
     label: "{{ item.name }}"
   when:
     - inventory_hostname in groups['controllers']
-    - item.name in epic_ssh_public_key_source
+    - item.disabled or item.name in epic_ssh_public_key_source
 
 - name: Inspect authorized_keys for users not authorized on this host
   # Stat first avoids touching or creating a nonexistent authorized_keys file.
   ansible.builtin.stat:
     path: "{{ item.home }}/.ssh/authorized_keys"
-  loop: "{{ cluster_users }}"
+  loop: "{{ ssh_users }}"
   loop_control:
     label: "{{ item.name }}"
   when: item.name not in epic_ssh_authorized_user_names

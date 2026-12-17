@@ -8,9 +8,15 @@
     that:
       - epic_superadministrators | difference(cluster_operator_user_names) | length == 0
       - epic_operators | difference(cluster_operator_user_names) | length == 0
+      - >-
+        cluster_users | rejectattr('expires_at', 'none') | map(attribute='name')
+        | intersect(epic_operators + epic_superadministrators) | length == 0
+      - >-
+        cluster_users | selectattr('disabled') | map(attribute='name')
+        | intersect(epic_operators + epic_superadministrators) | length == 0
     fail_msg: >-
       Every superadministrator and operator must first be declared in
-      ansible/vars/users.yml.
+      the applied controller registry.
     quiet: true
 
 - name: Create EPIC administrator groups on the controller
@@ -56,6 +62,35 @@
          | reject('equalto', '') | sort }}
   when: current_members != (epic_superadministrators | sort)
   changed_when: true
+
+- name: Install the controller user command from the reviewed checkout
+  ansible.builtin.copy:
+    dest: /usr/local/sbin/epic-user
+    owner: root
+    group: root
+    mode: "0755"
+    content: |
+      #!/bin/sh
+      exec /usr/bin/python3 -I "{{ epic_deployment_repository }}/tools/epic_user.py" "$@"
+
+- name: Install the controller account expiry units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - epic-user-expire.service
+    - epic-user-expire.timer
+
+- name: Schedule expiry checks on the controller
+  ansible.builtin.systemd_service:
+    name: epic-user-expire.timer
+    daemon_reload: true
+    enabled: true
+    state: started
+  when: not ansible_check_mode
 
 - name: Install restricted sudo permissions for cluster operators
   ansible.builtin.template:

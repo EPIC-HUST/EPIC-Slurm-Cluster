@@ -86,7 +86,7 @@ def build_desired_state(
     # are intentionally represented separately even though both live in
     # SlurmDBD.
     account_names = {account["name"] for account in accounts}
-    member_counts = Counter(user["slurm_account"] for user in users)
+    member_counts = Counter(user["slurm_account"] for user in users if not user["disabled"])
     users_by_name = {user["name"]: user for user in users}
     associations = []
     authorization_matrix = {}
@@ -114,20 +114,9 @@ def build_desired_state(
         )
 
     for partition in partitions:
-        allowed_accounts = set(partition.get("allowed_accounts", []))
-        allowed_users = set(partition.get("allowed_users", []))
-        denied_users = set(partition.get("denied_users", []))
-        # This is the same policy used by OOD's generated menu. Slurm remains
-        # authoritative; the matrix is a plan and an audit artifact, not a
-        # replacement for controller-side Association checks.
         authorized_users = sorted(
-            user["name"]
-            for user in users
-            if (
-                user["slurm_account"] in allowed_accounts
-                or user["name"] in allowed_users
-            )
-            and user["name"] not in denied_users
+            user["name"] for user in users
+            if not user["disabled"] and "slurm" in user["access"].get(partition["host"], [])
         )
         authorization_matrix[partition["name"]] = authorized_users
 
@@ -150,16 +139,18 @@ def build_desired_state(
 
     associations.sort(key=_association_key)
 
+    submitters = {row["user"] for row in associations if row["user"]}
     return {
         "accounts": desired_accounts,
         "users": [
             {"name": user["name"], "default_account": user["slurm_account"]}
-            for user in users
+            for user in users if user["name"] in submitters
         ],
         "associations": associations,
         "authorization_matrix": authorization_matrix,
         "managed_accounts": sorted(account_names),
         "managed_users": sorted(users_by_name),
+        "expired_users": [u["name"] for u in users if u.get("expired")],
         "managed_partitions": sorted(authorization_matrix),
     }
 
@@ -177,6 +168,9 @@ def plan_association_changes(
         for association in desired_state["associations"]
         if association["user"]
     }
+    # Expired users keep their existing, submission-blocked associations so
+    # running jobs can finish. A renewal reconciles their grants before thaw.
+    expired = set(desired_state.get("expired_users", []))
     managed_users = set(desired_state["managed_users"])
     managed_partitions = set(desired_state["managed_partitions"])
     current = {}
@@ -186,6 +180,8 @@ def plan_association_changes(
         if association["account"] == "root" or association["user"] == "root":
             continue
 
+        if association["user"] in expired:
+            continue
         is_managed_user = association["user"] in managed_users
         is_managed_partition = association["partition"] in managed_partitions
         if is_managed_user or (association["user"] and is_managed_partition):

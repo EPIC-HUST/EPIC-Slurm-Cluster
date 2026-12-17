@@ -16,7 +16,7 @@ docs/      GitHub Pages 文档
  tests/    Python 合同测试和清单验证
 ```
 
-`ansible/vars/users.yml` 是身份清单；Slurm Account 和分区授权分别由 `slurm_accounts.yml` 与 `slurm_partitions.yml` 声明；inventory/host vars 保存主机连接和硬件事实。不要从 Linux groups 或 OOD 表单反向推导 Slurm 权限。
+控制节点的 `/srv/epic/registry/` 保存用户和主机权限，`tools/epic_user.py` 管理变更。`slurm_accounts.yml` 与 `slurm_partitions.yml` 分别定义账户和分区，inventory/host vars 保存主机连接和硬件事实。参见[清单迁移](02-ansible.md#registry)。
 
 ## Pull Request
 

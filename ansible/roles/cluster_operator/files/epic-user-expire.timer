@@ -1,0 +1,9 @@
+[Unit]
+Description=Check EPIC account deadlines at 00:05 China time
+
+[Timer]
+OnCalendar=*-*-* 00:05:00 Asia/Shanghai
+Persistent=true
+
+[Install]
+WantedBy=timers.target

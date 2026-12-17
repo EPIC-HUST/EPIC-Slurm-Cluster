@@ -1,26 +1,7 @@
-# Managed by Ansible. Cluster operators use the reviewed checkout only.
+# Operators use the CLI's validated subcommands. Never grant direct access to
+# the checkout, Ansible, a shell, or the underlying password-file editor.
 Defaults:%epic-operators !setenv
+Cmnd_Alias EPIC_USERS = /usr/local/sbin/epic-user
+%epic-operators ALL=(root) NOPASSWD: EPIC_USERS
 
-Cmnd_Alias EPIC_GIT = \
-  /usr/bin/git -C {{ epic_deployment_repository }} status, \
-  /usr/bin/git -C {{ epic_deployment_repository }} log --oneline -n 20, \
-  /usr/bin/git -C {{ epic_deployment_repository }} pull --ff-only {{ epic_git_remote }} {{ epic_git_branch }}
-
-Cmnd_Alias EPIC_ANSIBLE = \
-{% for playbook in ['users.yml', 'ssh_access.yml', 'slurm.yml', 'slurm_associations.yml', 'disk_quotas.yml', 'monitoring.yml', 'grafana.yml', 'ood.yml', 'user_onboarding.yml'] %}
-  /usr/bin/env ANSIBLE_CONFIG={{ epic_ansible_directory }}/ansible.cfg /usr/bin/ansible-playbook {{ epic_ansible_directory }}/playbooks/{{ playbook }}, \
-  /usr/bin/env ANSIBLE_CONFIG={{ epic_ansible_directory }}/ansible.cfg /usr/bin/ansible-playbook {{ epic_ansible_directory }}/playbooks/{{ playbook }} --check{% if not loop.last %}, \
-{% endif %}
-{% endfor %}
-
-# Accept any OOD username while keeping the password file fixed.
-# Password input remains interactive and is never committed to Git.
-Cmnd_Alias EPIC_OOD_PASSWORD = /usr/bin/htpasswd {{ ood_authentication_file }} *
-
-# Cluster accounts authenticate with personal SSH keys and normally have locked
-# Linux passwords. NOPASSWD applies only to the fixed command aliases above.
-%epic-operators ALL=(root) NOPASSWD: EPIC_GIT, EPIC_ANSIBLE, EPIC_OOD_PASSWORD
-
-# This group replaces reliance on the shared system sudo group and permits
-# exact membership convergence when a superadministrator leaves the team.
 %epic-superadmins ALL=(ALL:ALL) ALL

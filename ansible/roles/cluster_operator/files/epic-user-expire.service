@@ -1,0 +1,10 @@
+[Unit]
+Description=Enforce deployed EPIC user deadlines
+After=network-online.target slurmctld.service slurmdbd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/epic-user expire
+UMask=0077
+Restart=on-failure
+RestartSec=15min

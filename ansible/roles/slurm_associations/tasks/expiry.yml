@@ -1,0 +1,93 @@
+---
+# This cluster reserves association MaxSubmitJobs for the expiration gate.
+# No association is added or removed here. WOPLimits excludes inherited caps.
+- name: Read submission limits for this transition
+  ansible.builtin.command:
+    argv: &read_limits
+      - /usr/bin/sacctmgr
+      - --noheader
+      - --parsable2
+      - show
+      - assoc
+      - WOPLimits
+      - "Cluster={{ slurm_cluster_name }}"
+      - "User={{ expiry_users | join(',') }}"
+      - format=User,Account,Partition,MaxSubmitJobs
+  register: expiry_before
+  changed_when: false
+  check_mode: false
+
+- name: Reject conflicting site policy before changing an association
+  ansible.builtin.assert:
+    that:
+      - fields | length == 4
+      - fields[0] in expiry_users
+      - fields[1] != 'root'
+      - fields[3] in ['', '0']
+    fail_msg: "Unexpected association or custom MaxSubmitJobs limit. Review {{ item }}."
+    quiet: true
+  vars:
+    fields: "{{ item.split('|') | map('trim') | list }}"
+  loop: "{{ expiry_before.stdout_lines }}"
+
+- name: Update only the expiring or renewed user's existing associations
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/sacctmgr
+      - --immediate
+      - modify
+      - user
+      - where
+      - "Name={{ fields[0] }}"
+      - "Cluster={{ slurm_cluster_name }}"
+      - "Account={{ fields[1] }}"
+      - "{{ fields[2] | slurm_partition_argument }}"
+      - set
+      - "MaxSubmitJobs={{ expiry_limit }}"
+  vars:
+    fields: "{{ item.split('|') | map('trim') | list }}"
+  loop: "{{ expiry_before.stdout_lines }}"
+  when:
+    - not ansible_check_mode
+    - fields[3] != ('0' if expiry_limit == 0 else '')
+
+- name: Read back the submission limits
+  ansible.builtin.command:
+    argv: *read_limits
+  register: expiry_after
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Verify every returned association has the requested limit
+  ansible.builtin.assert:
+    that:
+      - expiry_after.stdout_lines | length == expiry_before.stdout_lines | length
+      - >-
+        (expiry_after.stdout_lines | map('split', '|') | map('last') | map('trim')
+         | reject('equalto', '0' if expiry_limit == 0 else '') | list | length) == 0
+    quiet: true
+  when: not ansible_check_mode
+
+- name: List pending jobs of expired users
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/squeue
+      - --noheader
+      - --states=PENDING
+      - --format=%u
+      - "--user={{ expiry_users | join(',') }}"
+  register: expiry_pending
+  changed_when: false
+  check_mode: false
+  when: expiry_limit == 0
+
+# Ask slurmctld to filter by state at cancellation, not by previously read IDs.
+- name: Cancel only jobs still pending at slurmctld
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/scancel
+      - --ctld
+      - --state=PENDING
+      - "--user={{ item }}"
+  loop: "{{ expiry_pending.stdout_lines | default([]) | map('trim') | intersect(expiry_users) }}"
+  when: not ansible_check_mode and expiry_limit == 0

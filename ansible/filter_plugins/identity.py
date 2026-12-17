@@ -9,7 +9,28 @@ group membership, and per-host SSH authorization lists.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from datetime import date
 from typing import Any
+
+
+def registry_users(registry):
+    """Refuse missing grants or empty input before exact membership reconciliation."""
+    users = registry["cluster_users"]
+    if registry["schema"] != 1 or not users or not registry["access_groups"]:
+        raise ValueError("Invalid EPIC registry")
+    expired = set(registry.get("expired_users", []))
+    effective = []
+    for user in users:
+        if not isinstance(user["access"], dict) or type(user["disabled"]) is not bool:
+            raise ValueError("Invalid access or disabled flag")
+        frozen = user["name"] in expired and not user["disabled"]
+        # Shadow stores UTC calendar days. Use a UTC day boundary for Ansible.
+        deadline = user.get("expires_at")
+        epoch = ((date.fromisoformat(deadline) - date(1970, 1, 1)).days * 86400
+                 if deadline else None)
+        effective.append(dict(user, disabled=user["disabled"] or frozen,
+                              expired=frozen, expires_at=deadline, expiry_epoch=epoch))
+    return effective
 
 
 def access_group_members(
@@ -24,7 +45,7 @@ def access_group_members(
     return [
         str(user["name"])
         for user in cluster_users
-        if group_name in user.get("groups", [])
+        if not user.get("disabled") and group_name in user.get("groups", [])
     ]
 
 
@@ -43,7 +64,7 @@ def ssh_authorized_users(
     return [
         str(user["name"])
         for user in cluster_users
-        if is_controller or host_name in user.get("ssh_access", [])
+        if not user.get("disabled") and (is_controller or "ssh" in user["access"].get(host_name, []))
     ]
 
 
@@ -67,9 +88,11 @@ def identity_change_plan(
     passwd_entries: Mapping[str, Sequence[Any]],
     group_entries: Mapping[str, Sequence[Any]],
     home_checks: Sequence[Mapping[str, Any]],
+    targets: Sequence[Mapping[str, Any]] | None = None,
 ) -> list[str]:
     """Describe every identity change the convergence tasks will request."""
 
+    selected = cluster_users if targets is None else targets
     changes: list[str] = []
 
     # Convert Ansible's registered stat results into direct username lookup.
@@ -79,7 +102,7 @@ def identity_change_plan(
     }
 
     # User-private primary groups must be created before their accounts.
-    for user in cluster_users:
+    for user in selected:
         name = str(user["name"])
         if name not in group_entries:
             changes.append(f"CREATE PRIVATE GROUP {name} gid={int(user['gid'])}")
@@ -91,10 +114,10 @@ def identity_change_plan(
             changes.append(f"CREATE ACCESS GROUP {name} gid={int(group['gid'])}")
 
     # Report account creation or the fields that the user module will calibrate.
-    for user in cluster_users:
+    for user in selected:
         name = str(user["name"])
         expected_home = str(user["home"])
-        expected_shell = str(user["shell"])
+        expected_shell = "/usr/sbin/nologin" if user.get("disabled") else str(user["shell"])
 
         if name not in passwd_entries:
             changes.append(
@@ -305,6 +328,7 @@ class FilterModule:
     def filters(self) -> dict[str, Any]:
         # Dictionary keys are the filter names used after a Jinja pipe in YAML.
         return {
+            "epic_registry_users": registry_users,
             "epic_access_group_members": access_group_members,
             "epic_format_identity_change_plan": format_identity_change_plan,
             "epic_identity_change_plan": identity_change_plan,

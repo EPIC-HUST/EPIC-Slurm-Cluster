@@ -149,9 +149,9 @@ class IdentityConflictTests(unittest.TestCase):
 
     def test_authorizes_all_users_on_controller_and_selected_compute_users(self) -> None:
         users = [
-            {"name": "a100-user", "ssh_access": ["compute-a100"]},
-            {"name": "shared-user", "ssh_access": ["compute-a100", "compute-4070"]},
-            {"name": "controller-user", "ssh_access": []},
+            {"name": "a100-user", "access": {"compute-a100": ["ssh"]}},
+            {"name": "shared-user", "access": {"compute-a100": ["ssh"], "compute-4070": ["ssh"]}},
+            {"name": "controller-user", "access": {}},
         ]
 
         self.assertEqual(

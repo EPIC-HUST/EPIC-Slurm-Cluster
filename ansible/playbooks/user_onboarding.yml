@@ -1,9 +1,70 @@
 ---
-# Onboard a declared user through identity, SSH, Slurm, quota, and OOD setup.
-# The source-of-truth manifests must be updated before this entry point runs.
-# OOD passwords and external Git operations remain separate administrator tasks.
+# An omitted plan reconciles all users. Infrastructure is deployed by site.yml.
+# Enforce deadlines on the controller even if a compute host is unreachable.
+- name: Block expired users before contacting compute nodes
+  hosts: "{{ 'controllers' if epic_plan is defined and epic_plan.freeze else 'all:!all' }}"
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files:
+    - ../vars/users.yml
+  tasks:
+    - name: Remove expired portal credentials
+      ansible.builtin.lineinfile:
+        path: "{{ ood_authentication_file }}"
+        regexp: "^{{ item | regex_escape }}:"
+        state: absent
+      loop: "{{ epic_plan.freeze }}"
+      no_log: true
+
+    - name: Block new jobs and cancel only pending jobs
+      ansible.builtin.import_role:
+        name: slurm_associations
+        tasks_from: expiry
+      vars:
+        expiry_users: "{{ epic_plan.freeze }}"
+        expiry_limit: 0
+
 - import_playbook: users.yml
 - import_playbook: ssh_access.yml
 - import_playbook: slurm_associations.yml
-- import_playbook: disk_quotas.yml
-- import_playbook: ood.yml
+
+- name: Reconcile quota records without publishing collectors or changing grace periods
+  hosts: "{{ (epic_plan.quota.keys() | list | join(',') or 'all:!all') if epic_plan is defined else 'controllers:compute_nodes' }}"
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files:
+    - ../vars/users.yml
+  tasks:
+    - ansible.builtin.import_role:
+        name: disk_quota
+        tasks_from: users
+      when: disk_quotas is defined
+
+- name: Update OOD user files without redeploying the portal or interactive apps
+  hosts: ood_servers
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files:
+    - ../vars/users.yml
+    - ../vars/slurm_partitions.yml
+  tasks:
+    - ansible.builtin.import_role:
+        name: ood_controller
+        tasks_from: users
+      when: epic_plan is not defined or inventory_hostname in epic_plan.quota
+    - ansible.builtin.import_role:
+        name: ood_apps
+        tasks_from: users
+
+- name: Restore submission only after the renewed grants have converged
+  hosts: "{{ 'controllers' if epic_plan is defined and epic_plan.thaw else 'all:!all' }}"
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Clear the expiry limit
+      ansible.builtin.import_role:
+        name: slurm_associations
+        tasks_from: expiry
+      vars:
+        expiry_users: "{{ epic_plan.thaw }}"
+        expiry_limit: -1

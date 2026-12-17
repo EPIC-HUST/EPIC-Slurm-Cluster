@@ -1,7 +1,7 @@
 ---
 # Converge Linux identities and managed access groups on every cluster host.
 - name: Validate and synchronize EPIC cluster identities
-  hosts: all
+  hosts: "{{ (epic_plan.identity.keys() | list | join(',') or 'all:!all') if epic_plan is defined else 'all' }}"
   gather_facts: false
   # A conflict on any host stops the play before another host can converge,
   # preventing a partially synchronized identity database.

@@ -49,7 +49,7 @@ def compute_hostnames(inventory: dict) -> set[str]:
     return hostnames
 
 
-def validate_manifest(data: dict, allowed_ssh_hosts: set[str]) -> None:
+def validate_manifest(data: dict, compute_hosts: set[str]) -> None:
     users = data.get("cluster_users")
     access_groups = data.get("access_groups")
     require(isinstance(users, list) and users, "cluster_users must be a non-empty list")
@@ -80,12 +80,13 @@ def validate_manifest(data: dict, allowed_ssh_hosts: set[str]) -> None:
         require(user.get("home") == f"/home/{name}", f"{name}: unexpected home")
         require(user.get("shell") in {"/bin/bash", "/bin/sh"}, f"{name}: unsupported shell")
 
-        ssh_access = user.get("ssh_access")
-        require(isinstance(ssh_access, list), f"{name}: ssh_access must be a list")
-        require(
-            set(ssh_access) <= allowed_ssh_hosts,
-            f"{name}: unknown compute hostname in ssh_access: {ssh_access}",
-        )
+        access = user.get("access")
+        require(isinstance(access, dict), f"{name}: access must be a mapping")
+        require(set(access) <= compute_hosts, f"{name}: unknown compute host")
+        for rights in access.values():
+            require(isinstance(rights, list) and rights and set(rights) <= {"ssh", "slurm"},
+                    f"{name}: invalid grants")
+        require(type(user.get("disabled")) is bool, f"{name}: missing disabled flag")
 
         memberships = user.get("groups")
         require(isinstance(memberships, list), f"{name}: groups must be a list")
@@ -105,7 +106,7 @@ def validate_manifest(data: dict, allowed_ssh_hosts: set[str]) -> None:
             "contain only letters, digits, underscores, or hyphens",
         )
         require(isinstance(gid, int), f"{name}: gid must be an integer")
-        require(20000 <= gid <= 20004, f"{name}: access GID is outside 20000-20004")
+        require(20000 <= gid <= 20009, f"{name}: access GID is outside 20000-20009")
         require("members" not in group, f"{name}: members must be derived from cluster_users")
         require(name not in groups_by_name, f"duplicate access group name: {name}")
         require(gid not in groups_by_gid, f"duplicate access GID: {gid}")
