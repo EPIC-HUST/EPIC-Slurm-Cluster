@@ -95,11 +95,15 @@ systemctl status nvidia-dcgm-exporter --no-pager
 
 用户自己的 rootless Docker 需要独立的 daemon、socket 和数据目录。若提供此功能，要求 daemon 和容器在 Slurm 作业内启动并随作业 cgroup 结束。当前仓库未管理这套启动脚本与 NVIDIA runtime 组合。发布使用说明前，应按实际 Docker、NVIDIA Container Toolkit 和 cgroup 版本验证隔离与退出清理，旧笔记不能作为已经验收的证据。
 
-## 不再使用的旧机制
+<a id="不再使用的旧机制"></a>
 
-- 配额由文件系统执行，OOD 首页显示状态。不要恢复用 Slurm Prolog 提示或拒绝超限作业的旧做法。
-- 管理员从 Grafana 检查异常占用，再核对作业和用户。无需恢复 `gpu_sample.sh`、`gpu_idle_detect.sh` 等空转筛选 timer。
-- 使用稳定主机名和[现行存储路径](10-shared-storage.md)，不恢复旧 IP、`/nas`、`/net` 或 `/nfs-drop`。
+## 重装后如何定位差异
+
+| 现象 | 先检查什么 |
+| --- | --- |
+| 能提交作业，写文件却提示 `Disk quota exceeded` | 配额由文件系统执行。用 `findmnt -T` 定位实际挂载点，再检查[配额和宽限期](../other/bootstrap-acceptance.md#quota)。 |
+| 节点有 GPU 占用，队列里找不到对应作业 | 先在 Grafana 核对节点和采样时间，再核实进程所属用户、登录会话、作业 cgroup 和容器权限。 |
+| 同一个路径在控制节点有文件，计算节点上却为空 | 核实[共享范围](10-shared-storage.md)。Home 和工作盘按主机独立，门户会话目录才通过 NFS 共享。 |
 
 ## 现场核验
 

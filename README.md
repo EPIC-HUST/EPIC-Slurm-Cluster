@@ -13,6 +13,7 @@ EPIC 是一个以 Open OnDemand 为网页入口、Slurm 为任务调度器的实
 | 维护账户、授权和作业 | [管理员指南](docs/admin/index.md) |
 | 部署服务、接入节点或维护存储 | [系统运维](docs/developer/operations.md) |
 | 修改代码、配置、应用或文档 | [开发者指南](docs/developer/index.md) |
-| 定位错误、查命令或旧资料 | [故障排查](docs/troubleshooting/index.md) · [附录](docs/other/index.md) |
+| 从空机搭建整套集群 | [部署指南](docs/other/03-development-records.md) |
+| 定位错误或查命令 | [故障排查](docs/troubleshooting/index.md) · [术语与命令速查](docs/other/reference.md) |
 
 [提交问题或需求](https://github.com/epic-hust/EPIC-Slurm-Cluster/issues/new/choose)时，请附上复现步骤、相关作业号和脱敏后的日志片段。

@@ -30,6 +30,8 @@ nav_order: 2
 
 ### 执行命令前
 
+若按[部署指南](../other/bootstrap-ansible.md)由 root 持有仓库，下方两条 Git 命令请用 `sudo git status --short` 和 `sudo git rev-parse HEAD`。不要为绕过所有权检查而信任任意目录。
+
 以下剧本在**控制节点**执行。用超级管理员账户进入已审核的部署仓库，检查当前版本、本地修改、目录权限和 inventory。`sudo` 运行的程序会读取这里的脚本与配置，业务管理员不能对仓库或上级目录有写权限。
 
 ```bash
@@ -61,7 +63,7 @@ epic_playbook() (
 | 已有 `applied.yml` | 用 `sudo epic-user plan` 核对待部署、重试和延后范围。直接运行基础设施剧本不会按这个计划跳过离线机器。 |
 | 只有 `registry.yml`，没有部署基线 | 先确认是否为首次导入或部署中断，核对操作历史。按[迁移流程](registry.md)检查并完成首次全量部署。 |
 | 仍在使用 JSON，或有旧版 Ansible 用户清单 | 先备份。JSON 走 `migrate`，首次导入旧清单才用 `init`。已有清单不要重新初始化。 |
-| 新装机器，没有旧清单或可恢复的基线 | 另行准备身份来源和站点引导方案。不要编造空基线、照搬其他集群的授权或直接运行全站剧本。 |
+| 新装机器，没有旧清单或可恢复的基线 | 从[部署指南](../other/03-development-records.md)开始，按[首批用户示例](../other/bootstrap-ansible.md)核对新站点身份，完成服务验收后再生成基线。 |
 
 旧集群首次导入前，先确认两类管理员组已存在、`setfacl` 可用、系统 Python 能导入 PyYAML。`init` 会写管理员只读 ACL。没有安装 `epic-user` 时，按[迁移页](registry.md)使用仓库脚本。只有已核实旧清单与线上状态一致，才可用 `--adopt` 建立基线。
 

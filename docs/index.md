@@ -66,4 +66,4 @@ nav_order: 2
 - [快速入门](user/start.md)带你跑通第一个实验。[用户指南](user/index.md)介绍应用、脚本、数据和作业管理。
 - [管理员指南](admin/index.md)介绍开通账户、部署授权和处理作业，也可以直接查[管理员命令](admin/commands.md)。
 - [系统运维](developer/operations.md)面向维护主机和服务的超级管理员。[开发者指南](developer/index.md)介绍仓库、Ansible 和交互应用开发。
-- [术语与命令速查](other/reference.md)帮你读懂门户和 Slurm 输出。[附录](other/index.md)还收录部署清单和历史记录。
+- [术语与命令速查](other/reference.md)帮你读懂门户和 Slurm 输出。新任超级管理员可以从[部署指南](other/03-development-records.md)学会从空机搭建整套集群。

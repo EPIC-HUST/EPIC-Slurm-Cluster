@@ -7,6 +7,8 @@ nav_order: 2
 
 # 实验室部署操作
 
+空机安装请从[部署指南](03-development-records.md)开始。首次启动服务和日常更新的执行顺序不同。
+
 这份清单供超级管理员在**已有运行环境的集群**安排一次变更。只改用户授权时，走[用户管理](../admin/users.md)。接入新机器时，先完成[节点准备](../developer/07-add-node-checklist.md)。首次导入用户清单时，先核对[部署基线](../developer/registry.md)。
 
 ## 部署前
@@ -19,6 +21,7 @@ nav_order: 2
 
 ```bash
 cd /srv/epic/repos/EPIC-Slurm-Cluster/ansible
+# 以下用仓库所有者执行。若部署目录归 root，下方两条 Git 命令加 sudo。
 git status --short
 git rev-parse HEAD
 sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible all -m ping

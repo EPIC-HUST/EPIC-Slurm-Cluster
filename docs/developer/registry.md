@@ -7,6 +7,8 @@ nav_order: 8
 
 # 用户清单初始化与迁移
 
+全新集群没有用户表时，按[Ansible 与首批用户](../other/bootstrap-ansible.md)创建首批身份，完成各服务初始化后再建立部署基线。
+
 先在控制节点确认 `/srv/epic/registry/` 里有什么。**已有 YAML 清单的集群，日常开通和授权直接走[用户管理](../admin/users.md)。** 更新仓库不需要重新导入用户。
 
 | 现场情况 | 选择 |

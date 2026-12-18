@@ -116,4 +116,4 @@ ssh -N -L 127.0.0.1:8443:192.168.100.2:443 maintain@222.20.76.74
 
 - **监控**。在计算节点查 `systemctl is-active node_exporter`，GPU 节点另查 `systemctl is-active nvitop-exporter nvidia-dcgm-exporter`。Prometheus 中的目标名应与 inventory 一致。目标离线时按[监控故障](../troubleshooting/11-monitoring-target.md)排查。
 - **门户**。能登录但启动应用失败，先看作业号、运行节点和[会话目录](../troubleshooting/08-ood-session-storage.md)。只有首页节点状态过期时，查[节点快照](06-superadmin.md#dashboard)。
-- **需要改配置时**。按[超级管理员操作](06-superadmin.md)选择对应剧本。历史设计决策见[开发记录索引](../other/03-development-records.md)。
+- **需要改配置时**，按[超级管理员操作](06-superadmin.md)选择对应剧本。从空机重建服务时，按[部署指南](../other/03-development-records.md)逐项验收。
