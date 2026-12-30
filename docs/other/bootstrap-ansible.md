@@ -21,7 +21,6 @@ sudo systemctl enable --now ssh
 sudo timedatectl set-timezone Asia/Shanghai
 sudo timedatectl set-ntp true
 timedatectl status
-getent hosts epic-cluster-controller-01
 ```
 
 在**计算节点**按 [Ubuntu 驱动安装说明](https://documentation.ubuntu.com/server/how-to/graphics/install-nvidia-drivers/)核对 NVIDIA 支持的分支。下面使用 Ubuntu 推荐的计算驱动。若没有适用候选，先核实 GPU 型号和软件源。使用 Secure Boot 时在控制台完成必要的密钥注册。安装后重启，用 `nvidia-smi -L` 比对实际卡数和 `inventory/host_vars/`。
@@ -32,9 +31,33 @@ sudo ubuntu-drivers list --gpgpu
 sudo ubuntu-drivers install --gpgpu
 ```
 
-## 2. 从控制节点验证 SSH
+## 2. 建立部署目录，先更新控制节点解析
 
-从现在开始，除非另有说明，都在**控制节点**以 `administrator` 身份用 Bash 执行。`inventory/hosts.yml` 约定维护私钥路径，控制节点自身使用本地连接。仅在尚无密钥的全新主机上创建无人值守专用密钥，不能覆盖已有文件。
+从现在开始，除非另有说明，都在**控制节点**以 `administrator` 身份用 Bash 执行。只在控制节点安装 Ansible。仓库内的角色、模板、过滤器和脚本会以 root 权限执行。先核对来源和交接记录里的可信提交号，再使用该版本。示例由 root 持有仓库，后续 Git 命令也由仓库所有者执行。保留普通用户对应用所需非敏感文件的读取权限，不给他们写权限。
+
+```bash
+sudo apt-get install ansible-core git apache2-utils openssl
+/usr/bin/ansible-playbook --version
+/usr/bin/python3 -I -c 'import yaml'
+sudo install -d -m 0755 -o root -g root /srv/epic /srv/epic/repos
+cd /srv/epic/repos
+sudo git clone https://github.com/epic-hust/EPIC-Slurm-Cluster.git
+cd EPIC-Slurm-Cluster/ansible
+sudo git rev-parse HEAD
+sudo git status --short
+namei -l "$PWD/../tools/epic_user.py"
+sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-inventory --graph
+```
+
+核对 `inventory/group_vars/all/network.yml`。本章按四台机器全部接入内网的新站点演示。仓库当前只登记了控制节点、A100 和 RTX 4070 一号机。部署四台时，先按实际租约补齐二号机的映射并审核，不能照抄历史预留地址。若二号机尚未接入，先完成网络准备，再按四台机器验收。
+
+按[超级管理员操作](../developer/06-superadmin.md#执行命令前)定义 `epic_playbook`，执行[先更新控制节点](../developer/11-network-address-plan.md#cluster-hosts)中的预演和正式命令，使用 `getent ahostsv4` 逐台核对本章三台计算节点。此时只操作本地控制节点，等下一节 SSH 就绪后再更新计算节点。
+
+<a id="node-ssh"></a>
+
+## 3. 验证 SSH，部署计算节点解析
+
+`inventory/hosts.yml` 约定维护私钥路径，控制节点自身使用本地连接。仅在尚无密钥的全新主机上创建无人值守专用密钥，不能覆盖已有文件。
 
 ```bash
 install -d -m 0700 ~/.ssh
@@ -63,22 +86,21 @@ for node in "${nodes[@]}"; do
 done
 ```
 
-## 3. 建立受保护的部署目录
-
-只在控制节点安装 Ansible。仓库内的角色、模板、过滤器和脚本会以 root 权限执行。先核对来源和交接记录里的可信提交号，再使用该版本。示例由 root 持有仓库，后续 Git 命令也由仓库所有者执行。保留普通用户对应用所需非敏感文件的读取权限，不给他们写权限。
+在同一 Bash 会话继续操作。先核对目标和差异，确认每台机器都会收到完整映射。只在审核通过后执行下一步。
 
 ```bash
-sudo apt-get install ansible-core git apache2-utils openssl
-/usr/bin/ansible-playbook --version
-/usr/bin/python3 -I -c 'import yaml'
-sudo install -d -m 0755 -o root -g root /srv/epic /srv/epic/repos
-cd /srv/epic/repos
-sudo git clone https://github.com/epic-hust/EPIC-Slurm-Cluster.git
-cd EPIC-Slurm-Cluster/ansible
-sudo git rev-parse HEAD
-sudo git status --short
-namei -l "$PWD/../tools/epic_user.py"
-sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-inventory --graph
+epic_playbook playbooks/cluster_hosts.yml --limit compute_nodes --check --diff
+```
+
+正式同步并按[验收与回退](../developer/11-network-address-plan.md#cluster-hosts)在四台机器上核对全部正反向解析。若某台机器只有 `skipped`，先检查其 inventory 名是否在 `cluster_network_hosts` 里。
+
+```bash
+epic_playbook playbooks/cluster_hosts.yml --limit compute_nodes
+```
+
+最后验证全体机器的连接和提权。
+
+```bash
 sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible all -m ping
 sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible all -m command -a 'id -u'
 ```
@@ -88,6 +110,7 @@ sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible all -m comm
 | 改动对象 | 从 `ansible/` 看对应位置 | 生效方式 |
 | --- | --- | --- |
 | 节点、硬件和本地限额 | `inventory/hosts.yml`、`inventory/host_vars/` | 对应基础设施剧本 |
+| 内网主机名与 IPv4 地址 | `inventory/group_vars/all/network.yml` | 独立运行 `playbooks/cluster_hosts.yml` |
 | 站点服务参数 | `inventory/group_vars/all/` | 渲染对应角色下的模板 |
 | 管理员、Account、QoS、分区拓扑 | `vars/administrators.yml`、`vars/slurm_accounts.yml`、`vars/slurm_qos.yml`、`vars/slurm_partitions.yml` | 管理员、关联及调度剧本 |
 | 用户、组和逐节点权限 | `/srv/epic/registry/registry.yml` | 首次通过 `init` 导入，日常通过 `epic-user` 或网页维护 |

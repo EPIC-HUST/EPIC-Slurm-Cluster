@@ -17,17 +17,38 @@ nav_order: 2
 
 > EPIC 计划在周三 19:00 至 19:30 更新网页应用。维护期间门户连接可能短暂中断，请先保存编辑中的文件。有重要任务受影响时请提前联系管理员。完成验证后会另行通知。
 
-在控制节点进入已审核的部署仓库，记下当前提交和工作区状态。检查目标主机、队列和正在运行的作业。如果发现预期外的离线节点、未完成的用户部署或未解释的本地修改，先确认是否影响这次变更。
+<a id="deploy-revision"></a>
+
+### 核对控制节点的部署版本
+
+开发机推送到 GitHub 后，控制节点仍使用本地部署目录中的文件。即使从临时目录运行过剧本，正式仓库也不会随之更新。在**控制节点**用部署仓库所有者的身份检查以下内容。若目录归 root，Git 命令加 `sudo`。
 
 ```bash
 cd /srv/epic/repos/EPIC-Slurm-Cluster/ansible
-# 以下用仓库所有者执行。若部署目录归 root，下方两条 Git 命令加 sudo。
-git status --short
+git remote -v
+git status --short --branch
 git rev-parse HEAD
-sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible all -m ping
+```
+
+核对远端仓库为 `EPIC-HUST/EPIC-Slurm-Cluster`，将 `HEAD` 与已审核的提交号比较。若跟踪 `main`、工作区干净且需要更新，先检查待引入的提交。
+
+```bash
+git fetch origin main
+git log --oneline HEAD..origin/main
+git diff --stat HEAD origin/main
+```
+
+若 `origin/main` 正好是已审核的版本，在本地 `main` 上执行 `git merge --ff-only origin/main`，再用 `git rev-parse HEAD` 核对并记录实际版本。遇到分叉、未解释的本地修改或远端新增了未审核的提交时，先确认原因，保留现场。
+
+### 检查目标机器
+
+先检查队列和正在运行的作业。若要新增或修复内网解析，按[内网主机名部署顺序](../developer/11-network-address-plan.md#cluster-hosts)单独执行 `cluster_hosts.yml`。控制节点无法解析计算节点时，Ansible 的 `ping` 会在 SSH 连接阶段失败。下方 `site.yml` 的执行顺序不包含这个剧本。
+
+```bash
 scontrol ping
 sinfo -N -l
 squeue
+sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible all -m ping
 ```
 
 确认已备份本次涉及的数据和配置，有可以恢复的上一版本。变更数据库前单独核对数据库备份。`epic-user` 里的延后节点仍在 inventory 中，直接运行基础设施剧本时可能访问这些主机。

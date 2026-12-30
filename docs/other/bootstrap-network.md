@@ -152,7 +152,7 @@ sudo nft list table ip epic_gateway
 
 预期服务为 `active (exited)`，转发值为 `1`，两条转发规则和一条 masquerade 规则可见。启动失败时先查 `sudo journalctl -b -u epic-gateway.service`，按第 6 节处理残留表。
 
-## 4. 下发租约，配置节点名解析
+## 4. 下发租约，核实节点地址
 
 在企业路由器管理界面设置 LAN 和 DHCP。更改管理地址后，从同一网段重新连接。确认路由器支持自定义网关和动态池外的固定租约。
 
@@ -178,12 +178,7 @@ network:
       dhcp-identifier: mac
 ```
 
-公共 DNS 无法提供集群内部名称。已有内部解析时先用 `getent ahostsv4` 检查结果。没有内部解析时，在**控制节点和各计算节点**用 `sudoedit /etc/hosts` 维护同一组内网记录。以下第二行仅在实际租约确认为 `.11` 时使用，其他主机逐台按租约补齐。保留 localhost 条目，清理同一集群名称指向回环、旧地址或校园网地址的冲突记录。
-
-```text
-192.168.77.251 epic-cluster-controller-01
-192.168.77.11  epic-cluster-compute-rtx4070-01
-```
+记下每台机器的稳定主机名、实际地址和 MAC。新装时先按 IP 验证内网和出口，下一章再用 Ansible 统一维护 `/etc/hosts`。已有集群换址时，租约生效后直接按[内网主机名维护](../developer/11-network-address-plan.md#cluster-hosts)同步解析。保留现有 hosts 文件，剧本会处理受管名称的冲突记录。
 
 ## 5. 验收并启用开机启动
 
@@ -194,19 +189,17 @@ ip -br -4 addr
 ip -4 route show default
 ip -4 route get 8.8.8.8
 resolvectl status eno1
-getent ahostsv4 epic-cluster-controller-01
 ping -c 3 192.168.77.251
 resolvectl query download.docker.com
 curl -4IsS --noproxy '*' --max-time 10 https://download.docker.com/
 ```
 
-地址应为核准租约，前缀为 `/24`。唯一默认路由和到公网的下一跳均为 `192.168.77.251`，控制节点名也应解析到这个地址。核对 DNS 列表和 HTTPS 响应，单独一次 ICMP 超时不能判定断网。
+地址应为核准租约，前缀为 `/24`。唯一默认路由和到公网的下一跳均为 `192.168.77.251`。核对 DNS 列表和 HTTPS 响应，单独一次 ICMP 超时不能判定断网。
 
-在**控制节点**检查测试机名和转发计数。将 `node` 换成本次验收的主机。
+在**控制节点**检查到测试机的路由和转发计数。将示例 IP 换成本次验收的实际地址。
 
 ```bash
-node=epic-cluster-compute-rtx4070-01
-getent ahostsv4 "$node"
+ip -4 route get 192.168.77.11
 sudo nft list table ip epic_gateway
 ```
 
@@ -219,7 +212,7 @@ sudo systemctl enable epic-gateway.service
 systemctl is-enabled epic-gateway.service
 ```
 
-再逐台接入其余计算节点，重复租约、名称解析和出网检查。全部通过后继续[配置 Ansible 与首批用户](bootstrap-ansible.md)。下面的回退步骤只在需要撤销时使用。
+再逐台接入其余计算节点，重复租约、路由和出网检查。全部通过后继续[配置 Ansible 与首批用户](bootstrap-ansible.md)。下面的回退步骤只在需要撤销时使用。
 
 ## 6. 回退本次配置
 
@@ -238,11 +231,10 @@ sudo sysctl -w net.ipv4.ip_forward=0 &&
   sudo nft delete table ip epic_gateway
 ```
 
-要撤销网卡或解析改动，在相应机器的控制台核对第 1 节记下的备份。下面假定 `60-epic.yaml` 为本次新建、`/etc/hosts` 期间没有其他修改。只执行对应行。若改的是原有文件，从备份恢复该文件并保留其他人的后续改动。
+要撤销网卡改动，在相应机器的控制台核对第 1 节记下的备份。下面假定 `60-epic.yaml` 为本次新建。若改的是原有文件，从备份恢复该文件并保留其他人的后续改动。内网解析单独按[主机名回退步骤](../developer/11-network-address-plan.md#cluster-hosts)处理。
 
 ```bash
 sudo mv /etc/netplan/60-epic.yaml "${backup:?}/60-epic.yaml.withdrawn"
-sudo cp -a "${backup:?}/hosts" /etc/hosts
 sudo netplan generate && sudo netplan try --timeout 120
 ```
 

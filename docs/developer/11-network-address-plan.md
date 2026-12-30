@@ -11,7 +11,7 @@ nav_order: 7
 
 接入机器前，先选对地址段，再查真实租约。控制节点作为内部网关，企业路由器负责给服务器分配地址。正式计算节点保留 DHCP 客户端配置，稳定 IP 由路由器根据网卡 MAC 下发。
 
-**地址表包含历史分配和预留记录。** 当前 `ansible/inventory/hosts.yml` 使用稳定主机名，没有列出这些计算节点的 IPv4 地址和 MAC。仅凭仓库无法判断某个地址是否空闲。尤其是 RTX 4070 二号机，先核对[两份记录的差异](#rtx4070-02)。
+**地址表包含历史分配和预留记录。** `ansible/inventory/hosts.yml` 声明主机名和分组，`ansible/inventory/group_vars/all/network.yml` 记录[由 Ansible 维护的内网解析](#cluster-hosts)。判断地址是否空闲仍需核对路由器的 MAC 绑定和实际租约。尤其是 RTX 4070 二号机，先核对[两份记录的差异](#rtx4070-02)。
 {: .pg-warn }
 
 ## 当前拓扑
@@ -76,8 +76,8 @@ epic-cluster-controller-01
 
 | 地址 | 记录和处理方式 |
 | --- | --- |
-| `192.168.77.10` | 旧规划为 `epic-cluster-compute-a100-01` 预留。主机已在 inventory 中，但实际租约需现场确认。 |
-| `192.168.77.11` | 测试阶段分配给 `epic-cluster-compute-rtx4070-01`。现在该机属于 `free_compute_nodes`。不要因角色变化自行换址或重复分配。 |
+| `192.168.77.10` | `epic-cluster-compute-a100-01` 已接入内网，地址由 `cluster_hosts` 写入各受管主机的解析表。 |
+| `192.168.77.11` | `epic-cluster-compute-rtx4070-01` 已接入内网并纳入解析表。该机属于 `free_compute_nodes`，保留原地址。 |
 | `192.168.77.12–49` | 受控节点规划范围，分配前查租约和资产记录。 |
 
 ### 3. `192.168.77.50-199` 自由节点
@@ -111,7 +111,79 @@ epic-cluster-controller-01
 1. 确认机器用途和接线位置，核对实际接入的网卡。稳定主机名用于 inventory、分区、SSH 和授权，换 IP 时保留主机名。
 2. 比对路由器固定绑定和动态租约、资产记录、inventory、内部解析和目标广播域内的已知设备。关机的主机也可能占有固定地址，不能只凭 ping 无响应判断可用。
 3. 在路由器里绑定主机名、地址与 MAC。保留服务器的 DHCP 客户端设置。若是远程换址，先确认可用的备用管理方式，避免续租时失去连接。
-4. 等客户端更新租约，或在维护窗口重新连接网络。更新前继续使用动态池里的旧地址属于正常过渡。修改内部解析记录后，在控制节点与新机上分别验收。
+4. 等客户端更新租约，或在维护窗口重新连接网络。核对网卡实际地址后，按下节发布内网解析并验收。
+
+<a id="cluster-hosts"></a>
+
+## 用 Ansible 维护内网主机名
+
+在 `ansible/inventory/group_vars/all/network.yml` 的 `cluster_network_hosts` 中，每行对应一台接入内网的机器。下面三台机器都使用这份完整的解析表。校园网用户访问 OOD 仍按[登录说明](../user/01-quick-start.md#hosts)使用校园网地址。
+
+```yaml
+cluster_network_hosts:
+  epic-cluster-controller-01: 192.168.77.251
+  epic-cluster-compute-a100-01: 192.168.77.10
+  epic-cluster-compute-rtx4070-01: 192.168.77.11
+```
+
+先把主机加入 inventory 的 `controllers` 或 `compute_nodes` 组，再把稳定主机名和已核实的地址填入映射。地址必须在 `192.168.77.0/24` 内且互不重复。RTX 4070 二号机尚未纳入映射，运行时会跳过。
+
+`--limit` 只选要写入的机器，每台仍会收到完整映射。剧本不修改网卡、DHCP 或 `ansible_host`，也不重启服务。`site.yml` 不包含这个剧本。
+
+### 先让控制节点能按名称连接
+
+由超级管理员在**控制节点**[核对部署版本](../other/01-lab-deployment.md#deploy-revision)，再按[执行命令前](06-superadmin.md#执行命令前)进入 `ansible/` 并定义 `epic_playbook`。控制节点使用本地连接，即使刚清理过 `/etc/hosts`，也能独立执行第一步。
+
+```bash
+epic_playbook playbooks/cluster_hosts.yml --limit controllers --check --diff
+```
+
+核对差异。角色移除旧记录中指向回环、校园网或其他地址的受管名称，保留同一行的其他别名、`localhost` 和无关记录，统一生成 `ANSIBLE MANAGED EPIC CLUSTER HOSTS` 区块。区块内只放角色生成的内容。实际写入前会备份原文件。
+
+```bash
+epic_playbook playbooks/cluster_hosts.yml --limit controllers
+getent ahostsv4 epic-cluster-compute-a100-01
+getent ahostsv4 epic-cluster-compute-rtx4070-01
+```
+
+每个名字都应只返回对应的内网 IPv4。若仍无法解析，先核对部署版本、映射和 `/etc/nsswitch.conf` 的 `hosts:` 项。首次接入时，在此处完成[维护账号 SSH 和提权验证](../other/bootstrap-ansible.md#node-ssh)，核实主机指纹。
+
+### 再同步计算节点
+
+在控制节点预览变更。示例覆盖当前两台计算节点。新增或换址时，还要把新映射同步到其他已纳管节点，按实际名单调整 `nodes`。
+
+```bash
+nodes=epic-cluster-compute-a100-01,epic-cluster-compute-rtx4070-01
+epic_playbook playbooks/cluster_hosts.yml --limit "$nodes" --check --diff
+```
+
+确认目标和差异后应用。只有正式运行才会在写入后用 `getent ahostsv4` 校验每个名字。再预演一次，未发生其他改动时应为 `changed=0`。
+
+```bash
+epic_playbook playbooks/cluster_hosts.yml --limit "$nodes"
+epic_playbook playbooks/cluster_hosts.yml --limit "controllers,$nodes" --check --diff
+```
+
+### 验收与回退
+
+在**每台受管机器**上查询全部名字和地址，包含本机。逐项对照 `network.yml`。正向查询应返回内网地址，反向查询应返回同一主机名。下面以三台机器为例，每台都应得到三组一致的结果。
+
+```bash
+getent hosts epic-cluster-controller-01 epic-cluster-compute-a100-01 epic-cluster-compute-rtx4070-01
+getent hosts 192.168.77.251 192.168.77.10 192.168.77.11
+```
+
+**解析正确后，另查仍在运行的服务。** 迁移过地址的节点可能继续签发带旧地址的 MUNGE 凭据，已挂载的 OOD 共享目录也可能仍连接旧地址。在装有相应服务的节点上只读检查。
+{: .pg-note }
+
+```bash
+munge -n | unmunge | grep -E 'STATUS|ENCODE_HOST'
+findmnt -rn -t nfs,nfs4 -M /srv/epic/ood -o SOURCE,OPTIONS
+```
+
+核对 `ENCODE_HOST` 中的本机地址和挂载选项里的服务端 `addr=192.168.77.251`。自动挂载空闲时可能没有 NFS 记录。若仍指向旧地址，先查作业和 [OOD 共享目录](10-shared-storage.md#ood)的使用情况，在维护窗口另行处理。
+
+若某台验证失败，先暂停后续部署，检查该机实际文件。修正映射后重新预览并发布。若失去按名称连接的能力，从控制台核对该机 `/etc/hosts.*~` 的时间和内容，比较差异后恢复本次变更前的记录，保留其他人的后续修改。移出映射的机器会被跳过，退役前需单独处理其本地记录。
 
 <a id="verify-network"></a>
 
@@ -136,7 +208,7 @@ curl -IsS --max-time 10 https://download.docker.com/
 在**控制节点**上将示例换成目标主机，检查主机名解析、出接口和网关转发配置。
 
 ```bash
-node=epic-cluster-compute-rtx4070-02
+node=epic-cluster-compute-a100-01
 getent ahostsv4 "$node"
 ip route
 sysctl net.ipv4.ip_forward

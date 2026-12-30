@@ -56,8 +56,8 @@ sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 
 | 阶段 | 进入下一阶段的条件 |
 | --- | --- |
-| 1 · [控制节点网关与内网](bootstrap-network.md) | 重启后计算节点仍从控制节点出网，四台机器按名称互通 |
-| 2 · [Ansible 与首批用户](bootstrap-ansible.md) | 全部主机通过提权测试，首批 UID/GID 一致，公钥只发到授权节点 |
+| 1 · [控制节点网关与内网](bootstrap-network.md) | 计算节点租约与实际地址一致，重启后仍从控制节点出网 |
+| 2 · [Ansible 与首批用户](bootstrap-ansible.md) | 主机名与内网地址双向解析正确，全部主机通过提权测试，首批 UID/GID 一致，公钥只发到授权节点 |
 | 3 · [Slurm 与记账服务](bootstrap-slurm.md) | 节点注册、集群记账和用户关联均可查，分区暂不接收作业 |
 | 4 · [门户与交互应用](bootstrap-ood.md) | HTTPS、认证、会话目录和计算节点运行时就绪 |
 | 5 · [监控与仪表盘](bootstrap-monitoring.md) | Prometheus 能抓取目标，Grafana 可查到样本 |

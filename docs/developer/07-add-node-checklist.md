@@ -20,7 +20,7 @@ nav_order: 3
 
 ## 2. 主机和运行时
 
-按[网络规划](11-network-address-plan.md)绑定固定租约，再按[计算节点环境安装](08-compute-node-environment.md)准备软件。完成后逐项核对。
+按[网络规划](11-network-address-plan.md)绑定固定租约，核实实际 IP、维护账号和 SSH 指纹。先准备第 3 节的主机和内网地址声明，按[内网主机名维护](11-network-address-plan.md#cluster-hosts)发布解析，再按[计算节点环境安装](08-compute-node-environment.md)准备软件。完成后逐项核对。
 
 - [ ] 在控制节点和新节点上用 `getent hosts` 查询对方主机名，确认地址和路由正确。检查时间同步、管理员 SSH、主机密钥和提权。
 - [ ] 核对 `slurmd -C`、`slurmd -V` 和 `nvidia-smi -L`。确认 MUNGE 使用集群密钥，两端能解码对方生成的凭证。检查日志目录和 spool 的属主、权限及可用空间。
@@ -34,6 +34,7 @@ nav_order: 3
 | 文件 | 填写和检查 |
 | --- | --- |
 | `inventory/hosts.yml` | 受控节点加入 `controlled_compute_nodes`，自由节点加入 `free_compute_nodes`。GPU 监控还需加入 `gpu_nodes`。 |
+| `inventory/group_vars/all/network.yml` | 在 `cluster_network_hosts` 中按 inventory 名登记已核实的内网地址。先在控制节点应用，再同步新机和其他已纳管计算节点。 |
 | `inventory/host_vars/<节点名>.yml` | 按实测填写 CPU 拓扑、扣除系统预留后的内存、GPU 数量、每卡 shard 数、分区选择策略、`slurm_oversubscribe`、计费权重、OOD 显示名及适用的配额。首次接入显式设置 `slurm_partition_state: INACTIVE`。 |
 | `vars/slurm_partitions.yml` | 每台主机对应一个同名分区，`host` 指向稳定主机名，`management_class` 与分组一致。 |
 | `vars/slurm_accounts.yml`、`vars/slurm_qos.yml` | 只有新增 Account 或调整 QoS 才修改，先核对已有账户和调度策略。 |

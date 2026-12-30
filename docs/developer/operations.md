@@ -18,6 +18,7 @@ has_toc: false
 | --- | --- |
 | 排查服务异常、检查空间，或安排停机 | [服务巡检与节点维护](05-operations.md)列出每条命令在哪台机器执行，以及何时可以恢复接单。 |
 | 升级站点、任免管理员或发布 OOD 首页 | [超级管理员操作](06-superadmin.md)说明剧本顺序、权限和凭据。 |
+| 节点换址、主机名指向回环或旧地址 | 按[内网主机名维护](11-network-address-plan.md#cluster-hosts)先更新控制节点，再同步计算节点，逐机验证解析。 |
 | 把旧用户清单迁入控制节点 | 按[用户清单迁移](registry.md)判断现有格式。已有清单时不要重复初始化。 |
 | 接入一台计算节点 | 从[新增节点清单](07-add-node-checklist.md)开始，按[地址规划](11-network-address-plan.md)核对租约，再[准备运行环境](08-compute-node-environment.md)。 |
 | 维护 A100 的本地盘、GPU 隔离或 Docker | 用 [A100 节点基线](09-a100-node-baseline.md)核对现场。 |
