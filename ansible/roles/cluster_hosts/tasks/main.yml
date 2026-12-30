@@ -1,0 +1,31 @@
+---
+- name: Require all managed names to exist in the cluster inventory
+  ansible.builtin.assert:
+    that:
+      - cluster_network_hosts is mapping
+      - inventory_hostname in cluster_network_hosts
+      - cluster_network_hosts.keys() | difference(groups['controllers'] + groups['compute_nodes']) | length == 0
+
+- name: Read the existing hosts file
+  ansible.builtin.slurp:
+    src: /etc/hosts
+  register: cluster_hosts_original
+
+# Render legacy cleanup and the managed block together. Separate editing tasks
+# in check mode would each see the original file and produce misleading diffs.
+- name: Migrate legacy entries and install the EPIC hosts block in one write
+  ansible.builtin.copy:
+    dest: /etc/hosts
+    content: "{{ cluster_hosts_original.content | b64decode | epic_cluster_hosts(cluster_network_hosts) }}"
+    backup: true
+
+- name: Verify IPv4 resolution after installation
+  ansible.builtin.command:
+    argv: [getent, ahostsv4, "{{ item.key }}"]
+  loop: "{{ cluster_network_hosts | dict2items }}"
+  register: cluster_hosts_lookup
+  changed_when: false
+  failed_when: >-
+    cluster_hosts_lookup.rc != 0 or
+    cluster_hosts_lookup.stdout_lines | map('split') | map('first') | unique | list != [item.value]
+  when: not ansible_check_mode

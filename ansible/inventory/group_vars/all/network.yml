@@ -1,0 +1,7 @@
+---
+# Only nodes with confirmed internal leases participate. This does not override
+# ansible_host. Keep RTX4070-02 out until its LAN migration is complete.
+cluster_network_hosts:
+  epic-cluster-controller-01: 192.168.77.251
+  epic-cluster-compute-a100-01: 192.168.77.10
+  epic-cluster-compute-rtx4070-01: 192.168.77.11

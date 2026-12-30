@@ -1,0 +1,8 @@
+---
+- name: Synchronize internal name resolution on enrolled EPIC nodes
+  hosts: controllers:compute_nodes
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - role: cluster_hosts
+      when: inventory_hostname in cluster_network_hosts
