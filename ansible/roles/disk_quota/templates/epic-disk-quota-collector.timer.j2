@@ -2,9 +2,9 @@
 Description=Refresh EPIC filesystem quota report
 
 [Timer]
-OnBootSec=2min
-OnUnitActiveSec=5min
-AccuracySec=30s
+OnCalendar=*-*-* *:00/5:00
+AccuracySec=15s
+RandomizedDelaySec=20s
 Persistent=true
 Unit=epic-disk-quota-collector.service
 
