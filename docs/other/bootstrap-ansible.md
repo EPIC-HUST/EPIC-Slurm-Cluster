@@ -55,36 +55,38 @@ sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-inventory -
 
 <a id="node-ssh"></a>
 
-## 3. 验证 SSH，部署计算节点解析
+## 3. 初始化计算节点的管理员权限
 
-`inventory/hosts.yml` 约定维护私钥路径，控制节点自身使用本地连接。仅在尚无密钥的全新主机上创建无人值守专用密钥，不能覆盖已有文件。
+`playbooks/bootstrap.yml` 是独立的运维入口。它只处理计算节点的 `administrator` 授权、SSH 目录权限及专用 sudo 规则。它不会随 `site.yml` 或用户部署运行。网络、系统依赖、SSH 服务、管理员账号和密码由运维人员准备。计算节点的短主机名须与 inventory 名一致，管理员家目录为 `/home/administrator`，并且已经可以使用 sudo。
+
+控制节点沿用 `inventory/hosts.yml` 指定的管理密钥。仅在首次建设控制节点且两个文件均不存在时生成。若只有一个文件或两者不配对，先恢复原密钥。剧本不会生成或替换已有密钥。
 
 ```bash
 install -d -m 0700 ~/.ssh
-test -e ~/.ssh/id_ed25519 || ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
+if [[ ! -e ~/.ssh/id_ed25519 && ! -e ~/.ssh/id_ed25519.pub ]]; then
+  ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
+fi
 ssh-keygen -lf ~/.ssh/id_ed25519.pub
-nodes=(epic-cluster-compute-a100-01 epic-cluster-compute-rtx4070-01 epic-cluster-compute-rtx4070-02)
-for node in "${nodes[@]}"; do
-  ssh-copy-id -i ~/.ssh/id_ed25519.pub "administrator@$node" || break
-done
 ```
 
-首次连接逐台比对安装时记录的主机指纹。若计算节点已禁用密码登录，通过控制台把这把**公钥**追加到该机 `administrator` 的 `~/.ssh/authorized_keys`，目录与文件均归该用户所有，权限分别为 700、600。用新会话确认能登录后，在计算节点用 [OpenSSH 配置片段](https://documentation.ubuntu.com/server/how-to/security/openssh-server/)关闭密码和键盘交互登录，例如在 `/etc/ssh/sshd_config.d/00-epic.conf` 设置 `PasswordAuthentication no` 与 `KbdInteractiveAuthentication no`。用 `sudo sshd -t` 和 `sudo sshd -T` 确认有效再 `sudo systemctl reload ssh`。保留控制台直到新连接通过。
+在控制节点通过可信渠道核对计算节点的 SSH 主机指纹，分别登记到实际执行 Ansible 的账号和 `administrator` 的 `known_hosts`。下文的 `epic_playbook` 用 root 执行，所以 root 也需要信任该主机。首次连接可使用交互式 SSH 核对指纹。保持独立的管理会话可用，直到新连接验证通过。
 
-确认密码登录已关闭，逐台检查 `administrator` 的授权密钥，限制维护账号仅从控制节点登录。然后在每台**计算节点**执行 `sudo visudo -f /etc/sudoers.d/epic-bootstrap`，写入下面一行，再用 `sudo visudo -c` 检查。后台部署没有交互终端，这个账号可以在计算节点完全提权。不要给普通用户或业务管理员同样的权限。
-
-```text
-administrator ALL=(root) NOPASSWD: ALL
-```
-
-回到控制节点原终端。`epic-user` 后台以 root 启动 Ansible。还要在 **root 自己的 known_hosts** 中逐台确认同一指纹，保持[主机密钥校验](https://docs.ansible.com/ansible/latest/inventory_guide/connection_details.html)开启。以下每台都应输出 `0`。遇到主机指纹变化先回控制台查明原因。
+以下示例在控制节点上逐台执行，将 `node` 替换为实际 inventory 名。新节点可用 `-kK` 交互输入 SSH 和 sudo 密码，无需预先执行 `ssh-copy-id`。已有控制节点授权和免密 sudo 的节点去掉 `-kK` 即可。首次使用密码前确认控制节点的 Ansible SSH 插件具备密码提示支持。不要将密码写入仓库或命令行。
 
 ```bash
-for node in "${nodes[@]}"; do
-  sudo -H ssh -o IdentitiesOnly=yes -o PasswordAuthentication=no \
-    -i /home/administrator/.ssh/id_ed25519 "administrator@$node" sudo -n id -u || break
-done
+node=epic-cluster-compute-a100-01
+epic_playbook playbooks/bootstrap.yml --limit "$node" -kK --check --diff
+epic_playbook playbooks/bootstrap.yml --limit "$node" -kK
+epic_playbook playbooks/bootstrap.yml --limit "$node"
 ```
+
+若主机名尚无法解析，可在**只选择一台主机**时追加 `-e ansible_host=已核实的地址`，并核验该地址的主机指纹。切勿将同一地址覆盖到多个目标。
+
+剧本按公钥内容接管原有的单条控制节点授权，使用 `ANSIBLE MANAGED EPIC ADMIN KEY` 标记。保留 RDM、工作站、其他公钥及其限制选项。发现控制节点授权重复、受限、受管密钥不匹配或标记损坏时会停止。换钥需另行审核。管理员的 `.ssh` 和 `authorized_keys` 权限分别设为 0700 和 0600。专用文件 `/etc/sudoers.d/90-epic-administrator` 设为 0440，内容为 `administrator ALL=(root) NOPASSWD: ALL`。该授权等同于完整 root 管理权限，仅给维护账号使用。其他 sudo 规则保持原样。
+
+正式运行会校验完整授权文件和 sudo 策略，最后强制用控制节点密钥新建 SSH 会话，验证主机名和免密提权。重复执行预期为 `changed=0`。预演不验证尚未生效的登录权限。若验证失败，停止处理下一台，用保留的管理会话核查。内容变更时备份保存在原文件旁，文件名带时间戳和 `~`。按需恢复该次备份，恢复 sudo 规则前用 `visudo -cf` 校验，恢复后执行 `visudo -c` 并重新测试独立登录。
+
+### 部署计算节点解析
 
 在同一 Bash 会话继续操作。先核对目标和差异，确认每台机器都会收到完整映射。只在审核通过后执行下一步。
 

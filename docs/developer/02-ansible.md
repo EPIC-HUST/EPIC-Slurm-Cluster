@@ -16,6 +16,7 @@ nav_order: 2
 | 网页「保存到清单」或 `epic-user edit` | 控制节点 `registry.yml` | 校验并保存变更，尚未操作集群 |
 | 网页「部署变更」或 `epic-user apply` | 选定版本的完整清单和按节点计算的计划 | `playbooks/user_onboarding.yml` 处理相关用户任务 |
 | `epic-user expire` | 已部署的 `applied.yml` 和到期记录 | 处理到期及其重试，跳过未部署的编辑 |
+| [管理员权限初始化](../other/bootstrap-ansible.md#node-ssh) | 控制节点现有的 administrator 公钥和计算节点本地授权 | 单独运行 `playbooks/bootstrap.yml`，逐台配置 SSH 和免密 sudo，保留 RDM 与工作站公钥 |
 | 独立基础设施剧本 | 仓库的 inventory、变量及角色，涉及用户时默认读 `applied.yml` | 由各 play 的主机范围决定，不能依赖用户工具的延后选项 |
 
 在 `ansible/` 下，`filter_plugins/` 负责计算，角色中的任务读取现状、做预检并执行变更，Jinja 模板生成服务配置。以分区授权为例，`vars/slurm_partitions.yml` 给出主机和分区的对应关系，用户的 `access[host]` 区分 `ssh` 和 `slurm`。SSH 授权影响受管公钥和 Remote Files。Slurm 授权用于生成 OOD 菜单及记账关联，直接提交同样受 Slurm 检查。

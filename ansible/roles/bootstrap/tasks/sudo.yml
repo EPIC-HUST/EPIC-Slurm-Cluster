@@ -1,0 +1,23 @@
+---
+- name: Install the validated administrator rule
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/90-epic-administrator
+    content: "administrator ALL=(root) NOPASSWD: ALL\n"
+    owner: root
+    group: root
+    mode: "0440"
+    backup: true
+    validate: /usr/sbin/visudo -cf %s
+  register: bootstrap_sudo_install
+
+- name: Report recovery paths for changed files
+  ansible.builtin.debug:
+    msg: "{{ item }}"
+  loop: >-
+    {{ [bootstrap_key_install.backup_file | default(''), bootstrap_sudo_install.backup_file | default('')]
+       | reject('equalto', '') | list }}
+
+- name: Check the complete sudo policy
+  ansible.builtin.command: /usr/sbin/visudo -c
+  changed_when: false
+  when: not ansible_check_mode

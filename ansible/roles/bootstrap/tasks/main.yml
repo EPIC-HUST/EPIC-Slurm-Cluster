@@ -1,0 +1,15 @@
+---
+- name: Check the controller and the target before changing access
+  ansible.builtin.import_tasks: preflight.yml
+
+- name: Manage SSH grants as their owner
+  ansible.builtin.import_tasks: ssh.yml
+  vars:
+    ansible_become: false
+
+- name: Manage the administrator sudo rule
+  ansible.builtin.import_tasks: sudo.yml
+
+- name: Verify the installed access through a fresh connection
+  ansible.builtin.import_tasks: verify.yml
+  when: not ansible_check_mode

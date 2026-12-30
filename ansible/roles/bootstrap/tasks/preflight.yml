@@ -1,0 +1,78 @@
+---
+# Controller-local operations must still run when --limit selects just one compute node.
+- name: Require the standard management identity
+  ansible.builtin.assert:
+    that:
+      - ansible_user == 'administrator'
+      - ansible_ssh_private_key_file == '/home/administrator/.ssh/id_ed25519'
+      - inventory_hostname not in groups.controllers
+      - ansible_connection | default('ssh') == 'ssh'
+
+- name: Check local key source
+  delegate_to: localhost
+  vars:
+    ansible_become: false
+    ansible_connection: local
+  block:
+    - name: Identify the machine running Ansible
+      ansible.builtin.command: hostname -s
+      register: bootstrap_local
+      changed_when: false
+      check_mode: false
+      failed_when: bootstrap_local.stdout != groups.controllers[0]
+
+    - name: Derive the public half locally without copying the private key
+      ansible.builtin.command:
+        argv: [ssh-keygen, -y, -P, "", -f, "{{ hostvars[inventory_hostname].ansible_ssh_private_key_file }}"]
+      register: bootstrap_derived
+      changed_when: false
+      check_mode: false
+
+- name: Read the existing controller public key
+  ansible.builtin.set_fact:
+    bootstrap_public: "{{ lookup('ansible.builtin.file', ansible_ssh_private_key_file + '.pub') }}"
+
+- name: Stop if the public file does not belong to the configured private key
+  ansible.builtin.assert:
+    that: bootstrap_derived.stdout.split()[:2] == bootstrap_public.split()[:2]
+
+- name: Confirm SSH reached the intended compute node
+  ansible.builtin.command: hostname -s
+  register: bootstrap_target
+  changed_when: false
+  check_mode: false
+  failed_when: bootstrap_target.stdout != inventory_hostname
+
+- name: Require an existing administrator account with the expected home
+  ansible.builtin.getent:
+    database: passwd
+    key: administrator
+
+- name: Check the account before writing to its home
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.getent_passwd.administrator[1] | int > 0
+      - ansible_facts.getent_passwd.administrator[4] == '/home/administrator'
+
+- name: Inspect the dedicated sudoers path without following links
+  ansible.builtin.stat:
+    path: /etc/sudoers.d/90-epic-administrator
+  register: bootstrap_sudo_stat
+
+- name: Reject an unexpected sudoers file
+  when: bootstrap_sudo_stat.stat.exists
+  block:
+    - name: Require a root-owned regular file
+      ansible.builtin.assert:
+        that: bootstrap_sudo_stat.stat.isreg and bootstrap_sudo_stat.stat.uid == 0
+
+    - name: Read the existing dedicated sudo rule
+      ansible.builtin.slurp:
+        src: /etc/sudoers.d/90-epic-administrator
+      register: bootstrap_sudo_old
+
+    - name: Only adopt known EPIC rules
+      ansible.builtin.assert:
+        that: >-
+          (bootstrap_sudo_old.content | b64decode | trim) in
+          ['administrator ALL=(ALL:ALL) NOPASSWD: ALL', 'administrator ALL=(root) NOPASSWD: ALL']

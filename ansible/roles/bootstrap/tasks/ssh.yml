@@ -1,0 +1,72 @@
+---
+- name: Inspect SSH paths without following links
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    checksum_algorithm: sha256
+  loop:
+    - /home/administrator/.ssh
+    - /home/administrator/.ssh/authorized_keys
+  register: bootstrap_ssh_paths
+
+- name: Reject unexpected SSH path types
+  ansible.builtin.assert:
+    that:
+      - not directory.exists or directory.isdir
+      - not grants.exists or (grants.isreg and grants.nlink == 1)
+  vars:
+    directory: "{{ bootstrap_ssh_paths.results[0].stat }}"
+    grants: "{{ bootstrap_ssh_paths.results[1].stat }}"
+
+- name: Read all grants including manually managed workstation and RDM lines
+  ansible.builtin.slurp:
+    src: /home/administrator/.ssh/authorized_keys
+  register: bootstrap_existing
+  when: bootstrap_ssh_paths.results[1].stat.exists
+
+- name: Migrate just the controller grant in a single render
+  ansible.builtin.set_fact:
+    bootstrap_expected: >-
+      {{ bootstrap_existing.content | default('') | b64decode
+         | epic_bootstrap_keys(bootstrap_public, groups.controllers[0]) }}
+
+- name: Set private directory permissions
+  ansible.builtin.file:
+    path: /home/administrator/.ssh
+    state: directory
+    mode: "0700"
+
+- name: Check for concurrent edits before publishing the grants
+  ansible.builtin.stat:
+    path: /home/administrator/.ssh/authorized_keys
+    checksum_algorithm: sha256
+  register: bootstrap_latest
+  failed_when: >-
+    bootstrap_latest.stat.exists != bootstrap_ssh_paths.results[1].stat.exists or
+    (bootstrap_latest.stat.exists and
+     bootstrap_latest.stat.checksum != (bootstrap_existing.content | b64decode | hash('sha256')))
+
+- name: Back up and atomically install the reviewed grants
+  ansible.builtin.copy:
+    content: "{{ bootstrap_expected }}"
+    dest: /home/administrator/.ssh/authorized_keys
+    mode: "0600"
+    backup: true
+  diff: false
+  register: bootstrap_key_install
+  when: not ansible_check_mode or bootstrap_ssh_paths.results[0].stat.exists
+
+- name: Predict first grant when check mode has not created the directory
+  ansible.builtin.debug:
+    msg: "Would install administrator authorized_keys in the new SSH directory."
+  changed_when: true
+  when: ansible_check_mode and not bootstrap_ssh_paths.results[0].stat.exists
+
+- name: Verify the entire authorization file including unmanaged bytes
+  ansible.builtin.stat:
+    path: /home/administrator/.ssh/authorized_keys
+    checksum_algorithm: sha256
+  register: bootstrap_installed
+  failed_when: >-
+    bootstrap_installed.stat.checksum != (bootstrap_expected | hash('sha256')) or
+    bootstrap_installed.stat.mode != '0600'
+  when: not ansible_check_mode

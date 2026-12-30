@@ -1,0 +1,13 @@
+---
+# Standalone only. A new node can use -kK before it trusts the controller.
+- name: Bootstrap administrator access on compute nodes
+  hosts: compute_nodes:!controllers
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    ansible_ssh_args: >-
+      -o ControlMaster=no -o ControlPath=none -o StrictHostKeyChecking=yes
+      -o IdentitiesOnly=yes -o ForwardAgent=no -o UpdateHostKeys=no
+  roles:
+    - bootstrap

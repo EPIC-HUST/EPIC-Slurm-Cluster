@@ -1,0 +1,30 @@
+---
+# Bypass SSH multiplexing, agent identities, password fallback and sudo timestamps.
+- name: Prove controller key access and passwordless root sudo on a new session
+  delegate_to: localhost
+  vars:
+    ansible_become: false
+    ansible_connection: local
+    target: "{{ hostvars[inventory_hostname] }}"
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/ssh
+      - -F
+      - /dev/null
+      - -oBatchMode=yes
+      - -oStrictHostKeyChecking=yes
+      - -oUpdateHostKeys=no
+      - -oControlPath=none
+      - -oIdentityAgent=none
+      - -oIdentitiesOnly=yes
+      - -oPreferredAuthentications=publickey
+      - -oConnectTimeout=10
+      - -i
+      - "{{ target.ansible_ssh_private_key_file }}"
+      - -p
+      - "{{ target.ansible_port | default(22) }}"
+      - "administrator@{{ target.ansible_host | default(inventory_hostname) }}"
+      - "hostname -s && sudo -kn id -u"
+  register: bootstrap_probe
+  changed_when: false
+  failed_when: bootstrap_probe.rc != 0 or bootstrap_probe.stdout_lines != [inventory_hostname, '0']
