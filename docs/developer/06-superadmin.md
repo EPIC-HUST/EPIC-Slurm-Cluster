@@ -25,14 +25,10 @@ nav_order: 7
 
 ### 执行命令前
 
-在[控制节点终端](../user/07-cmd-access.md)定义 `epic_playbook`，后续命令在同一终端执行。
+在[控制节点终端](../user/07-cmd-access.md)进入部署目录。
 
 ```bash
 cd /srv/epic/repos/EPIC-Slurm-Cluster/ansible
-epic_playbook() (
-  cd /srv/epic/repos/EPIC-Slurm-Cluster/ansible || exit 1
-  sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-playbook "$@"
-)
 ```
 
 ## 首次部署顺序
@@ -54,7 +50,7 @@ epic_playbook() (
 [同步仓库](../other/01-lab-deployment.md#deploy-revision)后执行以下命令。将 `exampleuser` 换成实际用户名。
 
 ```bash
-epic_playbook playbooks/administrators.yml
+sudo ansible-playbook playbooks/administrators.yml
 id exampleuser
 sudo sacctmgr show user Name=exampleuser format=User,AdminLevel
 ```
@@ -83,12 +79,12 @@ sudo htpasswd -B -C 10 /etc/ood/auth/htpasswd exampleuser
 
 ## 安装 OOD 用户管理页面
 
-首次安装执行 `epic_playbook playbooks/administrators.yml`。更新已有站点时，按要改的内容选一条命令。
+首次安装执行 `sudo ansible-playbook playbooks/administrators.yml`。更新已有站点时，按要改的内容选一条命令。
 
 | 更新范围 | 命令 |
 | --- | --- |
-| 用户管理应用和入口 | `epic_playbook playbooks/administrators.yml --tags epic_user_ui` |
-| 仅首页 | `epic_playbook playbooks/administrators.yml --tags epic_user_dashboard` |
+| 用户管理应用和入口 | `sudo ansible-playbook playbooks/administrators.yml --tags epic_user_ui` |
+| 仅首页 | `sudo ansible-playbook playbooks/administrators.yml --tags epic_user_dashboard` |
 
 用管理员账号打开 **Pinned Apps → User Management**，应能查看用户目录。
 
@@ -104,7 +100,7 @@ sudo htpasswd -B -C 10 /etc/ood/auth/htpasswd exampleuser
 
 ## 软件和凭据
 
-`slurmdbd.yml` 读取加密的 `vars/secrets.yml`。已有 Vault 文件如需修改，使用 `sudo /usr/bin/ansible-vault edit vars/secrets.yml`，不要重新创建或随意轮换密码。仅在新建独立配置、确认文件不存在时，参照 `vars/secrets.example.yml` 使用 `sudo /usr/bin/ansible-vault create vars/secrets.yml`。`slurmdbd_storage_password` 要求 64 位小写十六进制值，可在私密终端用 `openssl rand -hex 32` 生成。Vault 解锁口令和数据库密码分开保管，日志、截图和仓库中都不能出现明文。
+`slurmdbd.yml` 读取加密的 `vars/secrets.yml`。已有 Vault 文件如需修改，使用 `sudo ansible-vault edit vars/secrets.yml`，不要重新创建或随意轮换密码。仅在新建独立配置、确认文件不存在时，参照 `vars/secrets.example.yml` 使用 `sudo ansible-vault create vars/secrets.yml`。`slurmdbd_storage_password` 要求 64 位小写十六进制值，可在私密终端用 `openssl rand -hex 32` 生成。Vault 解锁口令和数据库密码分开保管，日志、截图和仓库中都不能出现明文。
 
 ## 新增节点
 
@@ -117,7 +113,7 @@ sudo htpasswd -B -C 10 /etc/ood/auth/htpasswd exampleuser
 已有集群做整站更新时执行下列命令，按提示输入 Vault 密码。所有主机应显示 `failed=0`、`unreachable=0`。
 
 ```bash
-epic_playbook playbooks/site.yml --ask-vault-pass
+sudo ansible-playbook playbooks/site.yml --ask-vault-pass
 ```
 
 | 顺序 | `playbooks/` 下的剧本 | 进入下一步前检查 |

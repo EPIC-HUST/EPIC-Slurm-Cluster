@@ -13,8 +13,8 @@ nav_order: 2
 **每台主机 · administrator**　安装 SSH 和管理工具，设置时区和时间同步。
 
 ```bash
-sudo apt-get update
-sudo apt-get install openssh-server python3 python3-yaml acl quota ca-certificates curl rsync
+sudo apt update
+sudo apt install openssh-server python3 python3-yaml acl quota ca-certificates curl rsync
 sudo systemctl enable --now ssh
 sudo timedatectl set-timezone Asia/Shanghai
 sudo timedatectl set-ntp true
@@ -26,61 +26,52 @@ timedatectl show -p NTPSynchronized
 
 <a id="node-driver"></a>
 
-**计算节点**　安装显卡驱动后重启。重新登录运行 `nvidia-smi -L`，应列出本机显卡。
-
-```bash
-sudo apt-get install ubuntu-drivers-common
-sudo ubuntu-drivers install --gpgpu && sudo reboot
-```
+**计算节点**　按[计算节点环境安装第 1.1、1.2 节](../developer/08-compute-node-environment.md#gpu-driver)安装显卡驱动和 CUDA。
 
 ## 2. 建立部署目录，先更新控制节点解析
 
 **控制节点 · administrator**　安装 Ansible 并克隆仓库。
 
 ```bash
-sudo apt-get install ansible-core git apache2-utils openssl sshpass
-sudo install -d -m 0755 -o root -g root /srv/epic /srv/epic/repos
+sudo apt install ansible-core git apache2-utils openssl sshpass
+sudo install -d /srv/epic/repos
 cd /srv/epic/repos
 sudo git clone https://github.com/epic-hust/EPIC-Slurm-Cluster.git
 cd EPIC-Slurm-Cluster/ansible
 ```
 
-在 `inventory/group_vars/all/network.yml` 中填写三台计算节点的实际固定租约，补入 RTX4070-02。按[控制节点命令](../developer/06-superadmin.md#执行命令前)定义 `epic_playbook`，发布主机名映射。
+按[四台新机的示例](03-development-records.md)配置本次部署。
+
+- `inventory/hosts.yml` 和 `vars/slurm_partitions.yml` 只保留本次部署的主机和分区。
+- `inventory/group_vars/all/network.yml` 填写控制节点和三台计算节点的内网地址。
+
+在控制节点发布主机名映射。
 
 ```bash
-epic_playbook playbooks/cluster_hosts.yml --limit controllers
+sudo ansible-playbook playbooks/cluster_hosts.yml --limit controllers
 ```
 
-剧本会按映射验证解析结果。汇总应显示 `failed=0`、`unreachable=0`。
+汇总应显示 `failed=0`、`unreachable=0`。
 
 <a id="node-ssh"></a>
 
 ## 3. 初始化计算节点的管理员权限
 
-在控制节点为 `administrator` 创建管理密钥。
+**控制节点 · administrator**　生成 SSH 密钥。保存路径和密钥口令均直接回车，使用默认路径和空口令。
 
 ```bash
-install -d -m 0700 ~/.ssh
-ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
+ssh-keygen -t ed25519
 ```
 
-对三台计算节点分别执行以下命令。首次连接时，按目标机的 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` 输出确认指纹。`-kK` 分别提示输入 SSH 和 sudo 密码。
+按[配置免密登录和免密 sudo](../developer/07-add-node-checklist.md#verify-ssh)逐台配置计算节点。全部完成后，在控制节点同步主机名映射。
 
 ```bash
-node=epic-cluster-compute-a100-01
-sudo -H ssh -o HostKeyAlgorithms=ssh-ed25519 "administrator@$node" true
-epic_playbook playbooks/bootstrap.yml --limit "$node" -kK
-```
-
-剧本最后的免密登录和提权验证应显示 `ok`。随后同步计算节点的主机名映射。
-
-```bash
-epic_playbook playbooks/cluster_hosts.yml --limit compute_nodes
+sudo ansible-playbook playbooks/cluster_hosts.yml --limit compute_nodes
 ```
 
 ## 4. 准备站点政策和 Vault
 
-在 `vars/administrators.yml` 指定首任超级管理员。在 `vars/slurm_qos.yml` 设置 `project_qos_users: []`。
+在 `vars/administrators.yml` 指定首任超级管理员。
 
 ```yaml
 epic_superadministrators: [opslead]
@@ -88,18 +79,25 @@ epic_operators: []
 epic_deployment_repository: /srv/epic/repos/EPIC-Slurm-Cluster
 ```
 
-创建管理组和私有目录，保存仓库自带的密文，为新站点创建 Vault 加密文件。
+在 `vars/slurm_qos.yml` 设置 `project_qos_users: []`。
+
+创建管理组和私有目录。将仓库自带的加密文件移到私有目录。
 
 ```bash
 sudo install -d -m 0700 /root/epic-first
 sudo groupadd --force epic-operators
 sudo groupadd --force epic-superadmins
 sudo mv -n vars/secrets.yml /root/epic-first/upstream-vault.yml
-openssl rand -hex 32
-sudo /usr/bin/ansible-vault create vars/secrets.yml
 ```
 
-编辑器中写入 `slurmdbd_storage_password: '刚生成的64位十六进制值'`。保存后运行 `sudo ansible-vault view vars/secrets.yml >/dev/null`，输入 Vault 口令，应正常退出。
+生成数据库密码，再创建本站的加密文件。按提示设置 Vault 解锁口令。
+
+```bash
+openssl rand -hex 32
+sudo ansible-vault create vars/secrets.yml
+```
+
+编辑器中写入 `slurmdbd_storage_password: '刚生成的64位十六进制值'`，保存并退出。
 
 ## 5. 从零建立首批清单
 
@@ -165,7 +163,14 @@ sudo /usr/bin/python3 -I ../tools/epic_user.py validate
 
 ## 6. 只部署身份和 SSH
 
-将审核过的清单冻结在私有目录。用 `sudo install -m 0600 /srv/epic/registry/registry.yml /root/epic-first/users-frozen.yml` 复制一次，再用 `sudoedit /root/epic-first/first.yml` 写入以下一行。到第六章建立基线前暂停一切用户编辑。
+在控制节点保存首批用户清单。完成[首次全量部署](bootstrap-acceptance.md#first-apply)前，暂停修改用户。
+
+```bash
+sudo install -m 0600 /srv/epic/registry/registry.yml /root/epic-first/users-frozen.yml
+sudoedit /root/epic-first/first.yml
+```
+
+在 `first.yml` 中写入以下内容。
 
 {% raw %}
 ```yaml
@@ -173,15 +178,12 @@ epic_registry: "{{ lookup('ansible.builtin.file', '/root/epic-first/users-frozen
 ```
 {% endraw %}
 
-在控制节点定义 `epic_first`，让后续剧本读取这份清单。
+在控制节点通过 `-e @/root/epic-first/first.yml` 指定首批清单，部署用户和 SSH 授权。
 
 ```bash
-epic_first() {
-  epic_playbook -e @/root/epic-first/first.yml "$@"
-}
-epic_first playbooks/users.yml
-epic_first playbooks/ssh_access.yml
-sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible all -m command -a 'id smoketest'
+sudo ansible-playbook playbooks/users.yml -e @/root/epic-first/first.yml
+sudo ansible-playbook playbooks/ssh_access.yml -e @/root/epic-first/first.yml
+sudo ansible all -m command -a 'id smoketest'
 ```
 
 四台机器上的 `smoketest` 应为 UID 和 GID `10001`，SSH 剧本应无失败。继续[安装 Slurm](bootstrap-slurm.md)。

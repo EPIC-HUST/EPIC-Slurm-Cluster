@@ -14,19 +14,18 @@ nav_order: 4
 
 ## 2. 在控制节点安装 OOD
 
-添加 OOD 4.2 软件源，安装门户并启动 Apache 和 NFS。
+在控制节点的主目录下载 OOD 4.2 软件源安装包，安装门户并启动 Apache 和 NFS。
 
 ```bash
+cd ~
 . /etc/os-release
-sudo apt-get update
-sudo apt-get install ca-certificates curl openssl apache2-utils nfs-kernel-server \
+sudo apt update
+sudo apt install ca-certificates curl openssl apache2-utils nfs-kernel-server \
   rclone jq python3-yaml acl
-tmpdir="$(mktemp -d)"
-release="ondemand-release-web_4.2.0-${VERSION_CODENAME:?}_all.deb"
-curl -fSL "https://apt.osc.edu/ondemand/4.2/$release" -o "$tmpdir/$release"
-sudo apt-get install "$tmpdir/$release"
-sudo apt-get update
-sudo apt-get install ondemand
+curl -fLO "https://apt.osc.edu/ondemand/4.2/ondemand-release-web_4.2.0-${VERSION_CODENAME}_all.deb"
+sudo apt install ./ondemand-release-web_4.2.0-${VERSION_CODENAME}_all.deb
+sudo apt update
+sudo apt install ondemand
 sudo systemctl enable --now apache2 nfs-kernel-server
 dpkg-query -W ondemand
 ```
@@ -35,27 +34,15 @@ dpkg-query -W ondemand
 
 ## 3. 在控制节点安装 OOD exporter
 
-从 [OSC 发布页](https://github.com/OSC/ondemand_exporter/releases)选择 Linux amd64 版本，取得压缩包摘要。
+从 [OSC 发布页](https://github.com/OSC/ondemand_exporter/releases)下载 Linux amd64 压缩包。将 `X.Y.Z` 换成下载的版本号，在下载目录执行。
 
 ```bash
-read -rp 'Exporter 版本号（不带 v）: ' version
-name="ondemand_exporter-${version:?}.linux-amd64"
-curl -fsSL "https://api.github.com/repos/OSC/ondemand_exporter/releases/tags/v$version" |
-  jq -r --arg file "$name.tar.gz" '.assets[] | select(.name == $file) | [.name, .digest] | @tsv'
+tar -xzf ondemand_exporter-X.Y.Z.linux-amd64.tar.gz
+sudo install ondemand_exporter-X.Y.Z.linux-amd64/ondemand_exporter /usr/bin/
+ondemand_exporter --help
 ```
 
-输入摘要后安装。帮助信息应包含 `web.listen-address` 和 `path.passenger-status`。
-
-```bash
-read -rp '压缩包 SHA-256: ' digest
-tmpdir="$(mktemp -d)"
-url="https://github.com/OSC/ondemand_exporter/releases/download/v$version"
-curl -fSL "$url/$name.tar.gz" -o "$tmpdir/$name.tar.gz" &&
-  printf '%s  %s\n' "${digest:?}" "$tmpdir/$name.tar.gz" | sha256sum -c - &&
-  tar -xzf "$tmpdir/$name.tar.gz" -C "$tmpdir" "$name/ondemand_exporter" &&
-  sudo install -o root -g root -m 0755 "$tmpdir/$name/ondemand_exporter" /usr/bin/ondemand_exporter
-/usr/bin/ondemand_exporter --help 2>&1 | grep -E 'web.listen-address|path.passenger-status'
-```
+帮助信息应包含 `web.listen-address` 和 `path.passenger-status`。
 
 ## 4. 准备每台计算节点
 
@@ -67,14 +54,15 @@ curl -fSL "$url/$name.tar.gz" -o "$tmpdir/$name.tar.gz" &&
 
 ```bash
 cd /srv/epic/repos/EPIC-Slurm-Cluster/ansible
-epic_first playbooks/ood.yml
+sudo ansible-playbook playbooks/ood.yml -e @/root/epic-first/first.yml
 ```
 
 ## 6. 确认门户可用
 
 ```bash
-sudo curl --noproxy '*' --cacert /etc/ood/tls/ood.crt -sS -D - -o /dev/null \
-  https://epic-cluster-controller-01:8443/pun/sys/dashboard/
+sudo curl -I --cacert /etc/ood/tls/ood.crt https://epic-cluster-controller-01:8443/pun/sys/dashboard/
 ```
 
-未登录请求应收到 `401` 和 `WWW-Authenticate: Basic`。接下来[部署监控](bootstrap-monitoring.md)。
+未登录时应返回 `401` 和 `WWW-Authenticate: Basic`。
+
+接下来[部署监控](bootstrap-monitoring.md)。

@@ -113,8 +113,9 @@ cluster_network_hosts:
 首次接入按[新增计算节点](07-add-node-checklist.md#3-仓库声明)登记。已登记的机器换址时，在[控制节点终端](06-superadmin.md#执行命令前)发布更新。
 
 ```bash
-epic_playbook playbooks/cluster_hosts.yml --limit controllers
-epic_playbook playbooks/cluster_hosts.yml --limit compute_nodes
+cd /srv/epic/repos/EPIC-Slurm-Cluster/ansible
+sudo ansible-playbook playbooks/cluster_hosts.yml --limit controllers
+sudo ansible-playbook playbooks/cluster_hosts.yml --limit compute_nodes
 ```
 
 <a id="verify-network"></a>

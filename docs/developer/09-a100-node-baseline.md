@@ -15,9 +15,8 @@ nav_order: 6
 在控制节点运行以下命令，和 `ansible/inventory/host_vars/epic-cluster-compute-a100-01.yml` 对照。
 
 ```bash
-node=epic-cluster-compute-a100-01
-scontrol show node "$node"
-scontrol show partition "$node"
+scontrol show node epic-cluster-compute-a100-01
+scontrol show partition epic-cluster-compute-a100-01
 ```
 
 | 核对项 | 仓库声明或硬件记录 |

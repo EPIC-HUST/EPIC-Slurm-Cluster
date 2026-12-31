@@ -34,7 +34,7 @@ git log -1 --oneline
 ## 2. 发布门户
 
 ```bash
-sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-playbook playbooks/ood.yml
+sudo ansible-playbook playbooks/ood.yml
 ```
 
 汇总中各主机应显示 `failed=0`、`unreachable=0`。

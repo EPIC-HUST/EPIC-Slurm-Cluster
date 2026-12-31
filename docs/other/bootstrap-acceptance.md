@@ -20,14 +20,14 @@ nav_order: 6
 | A100 `/home` | 20 GiB | 30 GiB | 3 天 |
 | A100 `/workspace` | 512 GiB | 无 | 7 天 |
 
-在 `/etc/fstab` 对应挂载项的第四列追加 `usrquota`。用 `lsblk -f` 取得文件系统 UUID。以下命令仅用于救援环境中**未挂载的新 ext4 文件系统**，逐个卷执行。
+在 `/etc/fstab` 对应挂载项的第四列追加 `usrquota`。用 `lsblk -f` 查看文件系统 UUID，将下方的 `卷UUID` 换成对应的值。
+
+仅在救援环境对**未挂载的新 ext4 文件系统**逐个执行。文件系统检查通过后再开启配额。
 
 ```bash
-read -rp 'Filesystem UUID: ' uuid
-dev="/dev/disk/by-uuid/${uuid:?}"
-sudo e2fsck -f "$dev" &&
-  sudo tune2fs -O quota -Q usrquota "$dev"
-sudo tune2fs -l "$dev" | grep -E 'Filesystem features|quota inode'
+sudo e2fsck -f /dev/disk/by-uuid/卷UUID &&
+  sudo tune2fs -O quota -Q usrquota /dev/disk/by-uuid/卷UUID
+sudo tune2fs -l /dev/disk/by-uuid/卷UUID | grep quota
 ```
 
 输出应包含 `quota` 特性和用户配额 inode。重启回正常系统后，继续[配置内网](bootstrap-network.md)。
@@ -40,14 +40,12 @@ sudo tune2fs -l "$dev" | grep -E 'Filesystem features|quota inode'
 
 ```bash
 # 控制节点
-sudo env LC_ALL=C quotaon -p /
+sudo quotaon -p /
 ```
 
 ```bash
 # A100
-for fs in /home /workspace; do
-  sudo env LC_ALL=C quotaon -p "$fs"
-done
+sudo quotaon -p /home /workspace
 ```
 
 ## 2. 准备 A100 的工作目录和登录限制
@@ -55,18 +53,27 @@ done
 在已挂载 `/workspace` 的 A100 上建立各组目录和公共缓存目录。
 
 ```bash
-if mountpoint -q /workspace; then
-  for area in envs data runs temp; do
-    sudo install -d -m 0755 "/workspace/$area"
-    for group in EPIC-RL CGCL MLLMs CV3D nue; do
-      sudo install -d -o root -g "$group" -m 3770 "/workspace/$area/$group"
-    done
-  done
-  sudo install -d -m 1777 /workspace/.pip-cache /workspace/.conda-cache
-fi
+sudo install -d /workspace/{envs,data,runs,temp}
+sudo install -d -g EPIC-RL -m 3770 /workspace/{envs,data,runs,temp}/EPIC-RL
+sudo install -d -g CGCL -m 3770 /workspace/{envs,data,runs,temp}/CGCL
+sudo install -d -g MLLMs -m 3770 /workspace/{envs,data,runs,temp}/MLLMs
+sudo install -d -g CV3D -m 3770 /workspace/{envs,data,runs,temp}/CV3D
+sudo install -d -g nue -m 3770 /workspace/{envs,data,runs,temp}/nue
+sudo install -d -m 1777 /workspace/.pip-cache /workspace/.conda-cache
 ```
 
-执行 `sudo install -d /etc/systemd/system/user.slice.d`，将以下登录限制写入 `/etc/systemd/system/user.slice.d/no-gpu.conf`。
+<a id="ssh-gpu"></a>
+
+### 限制 SSH 会话使用 GPU
+
+在受控计算节点创建配置文件。
+
+```bash
+sudo install -d /etc/systemd/system/user.slice.d
+sudoedit /etc/systemd/system/user.slice.d/no-gpu.conf
+```
+
+写入以下内容并保存。
 
 ```ini
 [Slice]
@@ -79,14 +86,17 @@ DeviceAllow=/dev/nvidiactl rw
 DeviceAllow=/dev/nvidia-uvm rw
 ```
 
-执行 `sudo systemctl daemon-reload` 后重启 A100。新开的普通 SSH 会话执行 `nvidia-smi -L` 应无法使用物理 GPU。
+执行 `sudo reboot` 重启计算节点。普通账号通过 SSH 登录后，执行 `nvidia-smi -L` 应无法使用物理 GPU。
+
+<a id="first-apply"></a>
 
 ## 3. 发布限额，建立正式基线
 
-在控制节点 `ansible/` 目录沿用[部署函数](bootstrap-ansible.md#first)，发布配额。
+在控制节点用[首批清单](bootstrap-ansible.md#first)发布配额。
 
 ```bash
-epic_first playbooks/disk_quotas.yml
+cd /srv/epic/repos/EPIC-Slurm-Cluster/ansible
+sudo ansible-playbook playbooks/disk_quotas.yml -e @/root/epic-first/first.yml
 ```
 
 在控制节点和 A100 分别运行 `sudo quota -s -u smoketest`，限额应与第 1 节一致。
@@ -97,21 +107,17 @@ epic_first playbooks/disk_quotas.yml
 sudo /usr/bin/python3 -I ../tools/epic_user.py plan --full
 sudo /usr/bin/python3 -I ../tools/epic_user.py check --full
 sudo /usr/bin/python3 -I ../tools/epic_user.py apply --full
-```
-
-```bash
-sudo ls -l /srv/epic/registry/applied.yml
 sudo /usr/bin/python3 -I ../tools/epic_user.py plan
 ```
 
-`applied.yml` 应已生成，计划中不再有本次变更。
+最后一次 `plan` 应不再列出本次变更。
 
 ## 4. 交给具名管理员
 
 在控制节点发布管理员名单，`opslead` 应加入 `epic-superadmins`。
 
 ```bash
-epic_playbook playbooks/administrators.yml
+sudo ansible-playbook playbooks/administrators.yml
 id opslead
 ```
 
@@ -120,7 +126,7 @@ id opslead
 ```bash
 sudo passwd opslead
 sudo htpasswd -B -C 10 /etc/ood/auth/htpasswd opslead
-sudo /usr/local/sbin/epic-user ood-passwd smoketest
+sudo epic-user ood-passwd smoketest
 ```
 
 ## 5. 开放分区
@@ -128,7 +134,7 @@ sudo /usr/local/sbin/epic-user ood-passwd smoketest
 在控制节点发布正式配置。同名分区应显示 `State=UP`。
 
 ```bash
-epic_playbook playbooks/slurm.yml
+sudo ansible-playbook playbooks/slurm.yml
 scontrol -o show partition
 ```
 
@@ -137,8 +143,7 @@ scontrol -o show partition
 用 `smoketest` 向第一台 RTX4070 申请一张 GPU。
 
 ```bash
-p=epic-cluster-compute-rtx4070-01
-sudo -Hu smoketest srun -p "$p" --chdir=/tmp --time=00:02:00 \
+sudo -u smoketest srun -p epic-cluster-compute-rtx4070-01 --chdir=/tmp --time=00:02:00 \
   --gres=gpu:1 nvidia-smi -L
 ```
 

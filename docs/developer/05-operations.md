@@ -29,13 +29,12 @@ nav_order: 3
 
 ### 1. 暂停接单
 
-**控制节点**　输入要维护的节点全名，暂停分配新作业。
+**控制节点**　将下文的 `epic-cluster-compute-example-01` 换成要维护的节点名。
 
 ```bash
-read -rp '要检查的计算节点全名：' node
-sudo scontrol update NodeName="$node" State=DRAIN Reason="maintenance"
-scontrol show node "$node"
-squeue -w "$node"
+sudo scontrol update NodeName=epic-cluster-compute-example-01 State=DRAIN Reason="maintenance"
+scontrol show node epic-cluster-compute-example-01
+squeue -w epic-cluster-compute-example-01
 ```
 
 节点应出现 `DRAIN` 标记。等已有作业结束，自由节点还需等普通 SSH 任务结束。
@@ -48,11 +47,11 @@ squeue -w "$node"
 
 ### 3. 恢复接单
 
-**控制节点**　在原终端执行。若维护期间延后了[用户同步](../admin/index.md#离线节点的延后与恢复)，先恢复该节点的同步。
+**控制节点**　若维护期间延后了[用户同步](../admin/index.md#离线节点的延后与恢复)，先恢复该节点的同步。
 
 ```bash
-sudo scontrol update NodeName="${node:?}" State=RESUME
-sinfo -N -n "$node" -l
+sudo scontrol update NodeName=epic-cluster-compute-example-01 State=RESUME
+sinfo -N -n epic-cluster-compute-example-01 -l
 ```
 
 节点应退出 `DRAIN`，变为空闲或开始运行作业。

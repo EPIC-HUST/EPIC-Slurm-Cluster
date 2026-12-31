@@ -14,11 +14,10 @@ nav_order: 10
 ## 1. 安装基础软件
 
 ```bash
-sudo apt-get update
-sudo apt-get install sudo openssh-server python3 python3-yaml acl rsync quota
-sudo apt-get install ca-certificates curl gnupg build-essential
+sudo apt update
+sudo apt install openssh-server python3 python3-yaml acl rsync quota ca-certificates curl build-essential
 sudo systemctl enable --now ssh
-sudo systemctl is-active ssh
+systemctl is-active ssh
 ```
 
 SSH 服务应显示 `active`。
@@ -27,18 +26,19 @@ SSH 服务应显示 `active`。
 
 ### 1.1 在新机装显卡驱动
 
-按[节点维护页](12-node-maintenance.md)输入内核模块和驱动的包名，安装后重启新机。
+在新机上安装 Ubuntu 推荐的计算用驱动。
 
 ```bash
-read -rp '内核模块包全名（linux-modules-nvidia- 开头）：' module_pkg
-read -rp '驱动包全名（nvidia-driver- 开头）：' driver_pkg
-sudo apt-get install "${module_pkg:?}" "${driver_pkg:?}" && sudo reboot
+sudo apt install ubuntu-drivers-common
+sudo ubuntu-drivers install --gpgpu
 ```
 
-重新登录，输出应列出实际显卡和驱动版本。
+使用 3090 节点的 `595-server` 驱动时，执行 `sudo apt install nvidia-utils-595-server` 安装 `nvidia-smi`。
+
+执行 `sudo reboot` 重启。重新登录后查看显卡型号和驱动版本。
 
 ```bash
-nvidia-smi --query-gpu=name,uuid,driver_version,memory.total --format=csv
+nvidia-smi
 ```
 
 <a id="cuda-toolkit"></a>
@@ -54,7 +54,7 @@ echo 'export PATH=/usr/local/cuda-13.5/bin:$PATH' | sudo tee /etc/profile.d/cuda
 source /etc/profile.d/cuda.sh
 ```
 
-在当前终端运行以下命令，输出应显示已安装的 CUDA Toolkit 版本。
+查看 CUDA Toolkit 版本。
 
 ```bash
 nvcc --version
@@ -64,23 +64,21 @@ nvcc --version
 
 ## 2. 安装 Slurm 执行端和 MUNGE
 
-**控制节点**　获取 Slurm 版本及服务账号的 UID、GID。
+**控制节点**　查看 `slurm` 用户的编号（UID）和组编号（GID）。
 
 ```bash
-scontrol show config | grep SLURM_VERSION
 id slurm
 ```
 
-**新机**　用相同编号创建服务账号。
+**新机**　用相同的编号创建 `slurm` 用户和组。下面以 UID 为 `980`、GID 为 `981` 为例，按上一步的结果替换。
 
 ```bash
-read -rp '控制节点的 slurm UID: ' slurm_uid
-read -rp '控制节点的 slurm GID: ' slurm_gid
-sudo groupadd --system --gid "$slurm_gid" slurm
-sudo useradd --system --uid "$slurm_uid" --gid slurm --no-create-home \
-  --home-dir /var/lib/slurm --shell /usr/sbin/nologin slurm
+sudo groupadd --system --gid 981 slurm
+sudo useradd --system --uid 980 --gid slurm --home-dir /var/lib/slurm --shell /usr/sbin/nologin slurm
 id slurm
 ```
+
+新机的 UID 和 GID 应与控制节点一致。
 
 集群使用 Slurm `25.11.x`，各节点的补丁版本可以不同。
 
@@ -88,10 +86,10 @@ id slurm
 - **Ubuntu 24.04**　先[添加 Ubuntu HPC 的 Slurm 25.11 软件源](../other/bootstrap-slurm.md#slurm-repo)，再执行下方安装命令。
 
 ```bash
-sudo apt-get update
-sudo apt-get install slurmd slurm-client slurm-wlm-basic-plugins munge
-sudo install -d -o slurm -g slurm -m 0755 /var/log/slurm
-sudo install -d -o root -g root -m 0755 /var/lib/slurm/slurmd
+sudo apt update
+sudo apt install slurmd slurm-client slurm-wlm-basic-plugins munge
+sudo install -d -o slurm -g slurm /var/log/slurm
+sudo install -d /etc/slurm /var/lib/slurm/slurmd
 sudo systemctl enable slurmd
 slurmd -V
 munge --version
@@ -103,22 +101,20 @@ munge --version
 
 ### MUNGE 联调
 
-**控制节点**　在[配置免密登录](07-add-node-checklist.md#verify-ssh)的终端将集群密钥传给新机并启用 MUNGE。
+**控制节点 · administrator**　[配置免密登录](07-add-node-checklist.md#verify-ssh)后，将示例主机名换成新机名，分发集群密钥并启动 MUNGE。
 
 ```bash
 cd /srv/epic/repos/EPIC-Slurm-Cluster/ansible
-sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible "$node" \
-  -m ansible.builtin.copy \
+sudo ansible epic-cluster-compute-example-01 -m copy \
   -a 'src=/etc/munge/munge.key dest=/etc/munge/munge.key owner=munge group=munge mode=0400'
-sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible "$node" \
-  -m ansible.builtin.systemd_service -a 'name=munge enabled=true state=restarted'
+sudo ansible epic-cluster-compute-example-01 -m systemd -a 'name=munge enabled=true state=restarted'
 ```
 
-双向验证，两次解码都应显示 `STATUS: Success`。
+在控制节点验证两台机器能互相识别 MUNGE 凭证。两条命令都应显示 `STATUS: Success`。
 
 ```bash
-munge -n | sudo -H ssh -i /home/administrator/.ssh/id_ed25519 "administrator@$node" unmunge
-sudo -H ssh -i /home/administrator/.ssh/id_ed25519 "administrator@$node" munge -n | unmunge
+munge -n | ssh administrator@epic-cluster-compute-example-01 unmunge
+ssh administrator@epic-cluster-compute-example-01 munge -n | unmunge
 ```
 
 <a id="3-docker-软件源"></a>
@@ -128,27 +124,21 @@ sudo -H ssh -i /home/administrator/.ssh/id_ed25519 "administrator@$node" munge -
 **新机**　添加 Docker 软件源，安装并启动 Docker。
 
 ```bash
-sudo install -d -m 0755 /etc/apt/keyrings
-tmpdir=$(mktemp -d)
-curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o "$tmpdir/docker.asc"
-sudo install -m 0644 "$tmpdir/docker.asc" /etc/apt/keyrings/docker.asc
+sudo install -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
 . /etc/os-release
-sudo tee /etc/apt/sources.list.d/docker.sources >/dev/null <<EOF
+sudo tee /etc/apt/sources.list.d/docker.sources <<EOF
 Types: deb
 URIs: https://download.docker.com/linux/ubuntu
-Suites: ${VERSION_CODENAME:?}
+Suites: $VERSION_CODENAME
 Components: stable
-Architectures: $(dpkg --print-architecture)
+Architectures: amd64
 Signed-By: /etc/apt/keyrings/docker.asc
 EOF
-```
-
-```bash
-sudo apt-get update
-docker_pkgs=(docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin)
-sudo apt-get install "${docker_pkgs[@]}"
+sudo apt update
+sudo apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 sudo systemctl enable --now docker
-sudo systemctl is-active docker
+systemctl is-active docker
 ```
 
 服务应显示 `active`。
@@ -160,18 +150,14 @@ sudo systemctl is-active docker
 安装 NVIDIA 容器工具并为 Docker 启用 GPU 支持。
 
 ```bash
-tmpdir=$(mktemp -d)
-curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey -o "$tmpdir/nvidia.asc"
-sudo install -d -m 0755 /etc/apt/keyrings
-sudo install -m 0644 "$tmpdir/nvidia.asc" /etc/apt/keyrings/nvidia-container.asc
+sudo curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey -o /etc/apt/keyrings/nvidia-container.asc
 echo 'deb [signed-by=/etc/apt/keyrings/nvidia-container.asc] https://nvidia.github.io/libnvidia-container/stable/deb/$(ARCH) /' |
   sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
-sudo apt-get update
-gpu_pkgs=(nvidia-container-toolkit nvidia-container-toolkit-base libnvidia-container-tools libnvidia-container1)
-sudo apt-get install "${gpu_pkgs[@]}"
+sudo apt update
+sudo apt install nvidia-container-toolkit
 sudo nvidia-ctk runtime configure --runtime=docker
 sudo systemctl restart docker
-sudo systemctl is-active docker
+systemctl is-active docker
 ```
 
 Docker 重启后应显示 `active`。
@@ -180,21 +166,20 @@ Docker 重启后应显示 `active`。
 
 ## 5. DCGM Exporter 镜像
 
-在已有 GPU 节点上获取镜像摘要。
+**已有 GPU 节点**　查看集群使用的镜像地址。首次部署直接从 [NVIDIA 镜像仓库](https://catalog.ngc.nvidia.com/orgs/nvidia/teams/k8s/containers/dcgm-exporter)选取兼容的镜像地址，跳过查询。
 
+{% raw %}
 ```bash
-sudo docker image inspect nvcr.io/nvidia/k8s/dcgm-exporter:latest |
-  jq -r '.[0].RepoDigests[]'
+sudo docker image inspect --format='{{index .RepoDigests 0}}' nvcr.io/nvidia/k8s/dcgm-exporter:latest
 ```
+{% endraw %}
 
-在新机上输入 `sha256:` 后面的摘要，拉取镜像并设置监控剧本使用的标签。
+**新机**　将下面两处 `镜像地址` 换成上一步取得的完整地址。
 
 ```bash
-read -rp 'DCGM 镜像摘要（不带 sha256:）: ' digest
-image="nvcr.io/nvidia/k8s/dcgm-exporter@sha256:${digest:?}"
-tag=nvcr.io/nvidia/k8s/dcgm-exporter:latest
-sudo docker pull "$image" && sudo docker tag "$image" "$tag"
-sudo docker run --rm --pull never --gpus all --entrypoint nvidia-smi "$tag" -L
+sudo docker pull 镜像地址
+sudo docker tag 镜像地址 nvcr.io/nvidia/k8s/dcgm-exporter:latest
+sudo docker run --rm --gpus all --entrypoint nvidia-smi nvcr.io/nvidia/k8s/dcgm-exporter:latest -L
 ```
 
 容器应列出新机上的全部 GPU。
@@ -203,45 +188,43 @@ sudo docker run --rm --pull never --gpus all --entrypoint nvidia-smi "$tag" -L
 
 ## 6. 安装监控采集程序
 
-按[监控安装第 2 节](../other/bootstrap-monitoring.md#2-手工安装主机和控制端程序)安装 `node_exporter`，执行到 `install_epic_metrics_binary node_exporter` 为止。
+在新机上按[安装 node_exporter](../other/bootstrap-monitoring.md#node-exporter)操作。
 
-用集群指定的版本安装 `nvitop-exporter`。最后一条命令应显示帮助信息。
+<a id="nvitop"></a>
+
+### 安装 nvitop-exporter
+
+将 `X.Y.Z` 换成集群使用的 [nvitop-exporter](https://pypi.org/project/nvitop-exporter/) 版本号。最后一条命令应显示帮助信息。
 
 ```bash
-sudo apt-get install python3-venv jq
-read -rp 'nvitop-exporter 版本号: ' nvitop_version
+sudo apt install python3-venv jq
 sudo python3 -m venv /opt/nvitop-exporter
-sudo /opt/nvitop-exporter/bin/python -m pip install "nvitop-exporter==${nvitop_version:?}"
+sudo /opt/nvitop-exporter/bin/pip install nvitop-exporter==X.Y.Z
 /opt/nvitop-exporter/bin/nvitop-exporter --help
 ```
 
 ## 7. OOD Interactive Apps 运行时
 
-按集群使用的版本安装以下程序。
+在新机上安装网页应用依赖。将各命令中的 `X.Y.Z` 换成集群对应软件的版本号。
 
 ```bash
-sudo apt-get install nfs-common openssl jq curl python3-venv ttyd
+sudo apt install nfs-common openssl jq curl python3-venv ttyd
 ```
 
 ### 7.1 JupyterLab 和 TensorBoard
 
 ```bash
-read -rp 'JupyterLab 版本号: ' JUPYTERLAB_VERSION
-read -rp 'TensorBoard 版本号: ' TENSORBOARD_VERSION
 sudo python3 -m venv /opt/jupyterlab
-sudo /opt/jupyterlab/bin/python -m pip install "jupyterlab==${JUPYTERLAB_VERSION:?}"
+sudo /opt/jupyterlab/bin/pip install jupyterlab==X.Y.Z
 sudo python3 -m venv /opt/tensorboard
-sudo /opt/tensorboard/bin/python -m pip install "tensorboard==${TENSORBOARD_VERSION:?}"
+sudo /opt/tensorboard/bin/pip install tensorboard==X.Y.Z
 ```
 
 ### 7.2 Code Server
 
 ```bash
-tmpdir="$(mktemp -d)"
-read -rp 'code-server 版本号（不带 v）: ' CODE_SERVER_VERSION
-curl -fsSL https://code-server.dev/install.sh -o "$tmpdir/install.sh" &&
-  sudo sh "$tmpdir/install.sh" --method=standalone --prefix=/usr/local \
-    --version "${CODE_SERVER_VERSION:?}"
+curl -fsSL https://code-server.dev/install.sh -o code-server-install.sh
+sudo sh code-server-install.sh --method=standalone --prefix=/usr/local --version X.Y.Z
 ```
 
 <a id="runtime-check"></a>

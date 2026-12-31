@@ -8,62 +8,58 @@ nav_order: 3
 
 # Slurm 与记账服务
 
-沿用[上一章](bootstrap-ansible.md#first)定义的 `epic_playbook` 和 `epic_first`。首次部署时保持所有分区关闭。
+首次部署时保持所有分区关闭。
 
-## 1. 安装同一版本的 Slurm
+<a id="1-安装同一版本的-slurm"></a>
 
-每台新机用同一组 UID、GID 创建 `slurm` 服务账号。
+## 1. 安装 Slurm 25.11
+
+**所有节点**　给 `slurm` 用户和组分配全站统一的编号。示例使用 UID `980` 和 GID `981`，请换成本站可用的编号。
 
 ```bash
-read -rp 'Slurm UID: ' slurm_uid
-read -rp 'Slurm GID: ' slurm_gid
-sudo groupadd --system --gid "$slurm_gid" slurm
-sudo useradd --system --uid "$slurm_uid" --gid slurm --no-create-home \
-  --home-dir /var/lib/slurm --shell /usr/sbin/nologin slurm
+sudo groupadd --system --gid 981 slurm
+sudo useradd --system --uid 980 --gid slurm --home-dir /var/lib/slurm --shell /usr/sbin/nologin slurm
+id slurm
 ```
 
 <a id="slurm-repo"></a>
 
-在 Ubuntu 24.04 上添加集群使用的 Slurm 25.11 软件源。
+**Ubuntu 24.04**　添加 Ubuntu HPC 的 Slurm 25.11 软件源。Ubuntu 26.04 直接使用系统软件源，跳过这一步。
 
 ```bash
-sudo apt-get update
-sudo apt-get install software-properties-common
+sudo apt update
+sudo apt install software-properties-common
 sudo add-apt-repository ppa:ubuntu-hpc/slurm-wlm-25.11
 ```
 
-在各机的 Bash 中按角色选一行定义包列表。控制节点同时运行 MariaDB 和 SlurmDBD。
+**控制节点**　安装调度、记账和数据库服务。
 
 ```bash
-# 仅控制节点
-packages=(munge slurm-client slurm-wlm-basic-plugins slurmctld slurmdbd slurm-wlm-mysql-plugin mariadb-server mariadb-client)
-```
-
-```bash
-# 仅计算节点
-packages=(munge slurm-client slurm-wlm-basic-plugins slurmd)
-```
-
-在各自的终端安装并创建目录。Slurm 软件包应同属 25.11 分支。
-
-```bash
-sudo apt-get update
-sudo apt-get install "${packages[@]}"
-dpkg-query -W -f='${Package}=${Version}\n' "${packages[@]}"
-sudo install -d -o root -g root -m 0755 /etc/slurm
-sudo install -d -o slurm -g slurm -m 0755 /var/log/slurm
-```
-
-控制节点创建状态目录。
-
-```bash
+sudo apt update
+sudo apt install munge slurm-client slurm-wlm-basic-plugins slurmctld
+sudo apt install slurmdbd slurm-wlm-mysql-plugin mariadb-server mariadb-client
+sudo install -d /etc/slurm
+sudo install -d -o slurm -g slurm /var/log/slurm
 sudo install -d -o slurm -g slurm -m 0700 /var/lib/slurm/slurmctld
+slurmctld -V
+slurmdbd -V
 ```
 
-计算节点创建工作目录。按 `slurmd -C` 和 `nvidia-smi -L` 输出填写[主机资源](../developer/07-add-node-checklist.md#node-hardware)。
+**计算节点**　安装 Slurm 执行端。
 
 ```bash
-sudo install -d -o root -g root -m 0755 /var/lib/slurm/slurmd
+sudo apt update
+sudo apt install munge slurm-client slurm-wlm-basic-plugins slurmd
+sudo install -d /etc/slurm /var/lib/slurm/slurmd
+sudo install -d -o slurm -g slurm /var/log/slurm
+slurmd -V
+```
+
+三项版本都应为 `25.11.x`，补丁版本可以不同。
+
+在每台计算节点上获取硬件参数，按输出填写[主机资源](../developer/07-add-node-checklist.md#node-hardware)。
+
+```bash
 slurmd -C
 nvidia-smi -L
 ```
@@ -73,38 +69,37 @@ nvidia-smi -L
 在控制节点的 `ansible/` 目录分发安装包生成的密钥，并启动各机的 MUNGE。
 
 ```bash
-epic_slurm_hosts() {
-  sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible "$@"
-}
+cd /srv/epic/repos/EPIC-Slurm-Cluster/ansible
 sudo chown munge:munge /etc/munge/munge.key
 sudo chmod 0400 /etc/munge/munge.key
-epic_slurm_hosts compute_nodes -m ansible.builtin.copy \
+sudo ansible compute_nodes -m copy \
   -a 'src=/etc/munge/munge.key dest=/etc/munge/munge.key owner=munge group=munge mode=0400'
-epic_slurm_hosts all -m ansible.builtin.systemd_service \
+sudo ansible all -m systemd \
   -a 'name=munge enabled=true state=restarted'
 ```
 
-依次将 `node` 换成各计算节点。两次解码都应显示 `STATUS: Success`。
+以控制节点的 `administrator` 身份逐台验证。将示例主机名换成实际节点名，两条命令都应显示 `STATUS: Success`。
 
 ```bash
-node=epic-cluster-compute-rtx4070-01
-munge -n | sudo ssh -i /home/administrator/.ssh/id_ed25519 "administrator@$node" unmunge
-sudo ssh -i /home/administrator/.ssh/id_ed25519 "administrator@$node" munge -n | unmunge
+munge -n | ssh administrator@epic-cluster-compute-rtx4070-01 unmunge
+ssh administrator@epic-cluster-compute-rtx4070-01 munge -n | unmunge
 ```
 
 ## 3. 写入关闭所有分区的初始配置
 
-在控制节点生成并分发配置。集群名应为 `epic`，分区状态应为 `INACTIVE`。
+**控制节点**　依次发布分区、资源限制和 GPU 配置。
 
 ```bash
-for file in slurm.conf cgroup.conf gres.conf
-do
-  epic_slurm_hosts all -e slurm_partition_state=INACTIVE \
-    -m ansible.builtin.template \
-    -a "src=$PWD/roles/slurm/templates/$file.j2 dest=/etc/slurm/$file owner=root group=root mode=0644" || break
-done
-grep -E '^(ClusterName|SlurmctldHost|AccountingStorage|PartitionName|    State=)' /etc/slurm/slurm.conf
+sudo ansible all -m template \
+  -a 'src=roles/slurm/templates/slurm.conf.j2 dest=/etc/slurm/slurm.conf mode=0644' -e slurm_partition_state=INACTIVE
+sudo ansible all -m template \
+  -a 'src=roles/slurm/templates/cgroup.conf.j2 dest=/etc/slurm/cgroup.conf mode=0644'
+sudo ansible all -m template \
+  -a 'src=roles/slurm/templates/gres.conf.j2 dest=/etc/slurm/gres.conf mode=0644'
+grep -E 'PartitionName=|State=INACTIVE' /etc/slurm/slurm.conf
 ```
+
+每个分区都应显示 `State=INACTIVE`。
 
 ## 4. 初始化 MariaDB 和 SlurmDBD
 
@@ -112,7 +107,7 @@ grep -E '^(ClusterName|SlurmctldHost|AccountingStorage|PartitionName|    State=)
 
 ```bash
 sudo systemctl enable --now mariadb
-epic_playbook playbooks/slurmdbd.yml --ask-vault-pass --step
+sudo ansible-playbook playbooks/slurmdbd.yml --ask-vault-pass --step
 sudo sacctmgr ping
 ```
 
@@ -137,9 +132,9 @@ scontrol ping
 启动计算节点的 `slurmd` 并发布调度配置。
 
 ```bash
-epic_slurm_hosts compute_nodes -m ansible.builtin.systemd_service \
+sudo ansible compute_nodes -m systemd \
   -a 'name=slurmd enabled=true state=started'
-epic_playbook playbooks/slurm.yml -e slurm_partition_state=INACTIVE
+sudo ansible-playbook playbooks/slurm.yml -e slurm_partition_state=INACTIVE
 sinfo -N -l
 ```
 
@@ -150,9 +145,8 @@ sinfo -N -l
 在控制节点同步记账账户、服务等级和分区授权。
 
 ```bash
-epic_first playbooks/slurm_associations.yml
-sudo sacctmgr -P show assoc WOPLimits Cluster=epic \
-  format=Account,User,Partition,Fairshare,GrpTRES,QOS,DefaultQOS
+sudo ansible-playbook playbooks/slurm_associations.yml -e @/root/epic-first/first.yml
+sudo sacctmgr show assoc Cluster=epic format=Account,User,Partition
 ```
 
 关联表应列出首批用户和对应分区。继续[部署门户](bootstrap-ood.md)。

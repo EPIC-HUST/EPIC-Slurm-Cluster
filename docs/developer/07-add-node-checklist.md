@@ -52,7 +52,6 @@ nvidia-smi -L
 
 ```bash
 cd ansible
-node=epic-cluster-compute-example-01
 ```
 
 ### 3.1 在主机清单里加两行
@@ -122,9 +121,9 @@ slurm_partition_state: INACTIVE
 将四个文件提交到仓库，合入 `main`。
 
 ```bash
-git add -- inventory/hosts.yml inventory/group_vars/all/network.yml \
-  "inventory/host_vars/$node.yml" vars/slurm_partitions.yml
-git commit -m "Register $node with an inactive Slurm partition"
+git add inventory/hosts.yml inventory/group_vars/all/network.yml \
+  inventory/host_vars/epic-cluster-compute-example-01.yml vars/slurm_partitions.yml
+git commit -m "Register epic-cluster-compute-example-01 with an inactive Slurm partition"
 git push origin main
 ```
 
@@ -144,50 +143,46 @@ git log -1 --oneline
 
 ### 3.6 在控制节点发布主机名映射
 
-**控制节点 · administrator**　后续部署沿用这个 Bash 终端。`epic_playbook` 用仓库里的 Ansible 配置运行剧本。
+**控制节点 · administrator**
 
 ```bash
-node=epic-cluster-compute-example-01
-epic_playbook() (
-  cd /srv/epic/repos/EPIC-Slurm-Cluster/ansible || exit 1
-  sudo /usr/bin/env ANSIBLE_CONFIG="$PWD/ansible.cfg" /usr/bin/ansible-playbook "$@"
-)
+cd /srv/epic/repos/EPIC-Slurm-Cluster/ansible
+sudo ansible-playbook playbooks/cluster_hosts.yml --limit controllers
 ```
 
-```bash
-epic_playbook playbooks/cluster_hosts.yml --limit controllers
-```
-
-剧本会核对主机名解析到的地址与 `network.yml` 一致。执行汇总应显示 `failed=0`、`unreachable=0`。
+汇总应显示 `failed=0`、`unreachable=0`。
 
 <a id="verify-ssh"></a>
 
-### 3.7 配置管理员免密登录和提权
+### 3.7 配置免密登录和免密 sudo
 
-**新机控制台**　获取 SSH 主机指纹。
-
-```bash
-ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
-```
-
-**控制节点**　为运行 Ansible 的 root 账号登记新机。首次连接时按上面的指纹确认主机身份。`-kK` 分别提示输入新机的 SSH 和 sudo 密码。
+**控制节点**　首次登录新机。
 
 ```bash
-sudo -H ssh -o HostKeyAlgorithms=ssh-ed25519 "administrator@$node" true
-epic_playbook playbooks/bootstrap.yml --limit "$node" -kK
+sudo ssh administrator@epic-cluster-compute-example-01
 ```
 
-剧本会新建连接验证免密登录和提权。最后的验证任务应显示 `ok`。
+首次连接时确认主机指纹，输入 `yes`，再输入新机的 `administrator` 密码。登录后执行 `exit` 返回控制节点。
+
+**控制节点**　配置免密登录和免密 `sudo`。
+
+```bash
+sudo ansible-playbook playbooks/bootstrap.yml --limit epic-cluster-compute-example-01 -kK
+```
+
+`SSH password` 输入新机的 `administrator` 密码。`BECOME password` 输入新机的 `sudo` 密码，两者相同就直接回车。
+
+最后一项显示 `ok` 即配置成功。
 
 ### 3.8 同步计算节点的主机名映射
 
-**控制节点**　向已登记内网地址的计算节点发布映射。
+**控制节点**
 
 ```bash
-epic_playbook playbooks/cluster_hosts.yml --limit compute_nodes
+sudo ansible-playbook playbooks/cluster_hosts.yml --limit compute_nodes
 ```
 
-剧本会在每台参与同步的机器上验证解析结果，汇总应显示 `failed=0`、`unreachable=0`。
+汇总应显示 `failed=0`、`unreachable=0`。
 
 <a id="runtime"></a>
 
@@ -195,11 +190,11 @@ epic_playbook playbooks/cluster_hosts.yml --limit compute_nodes
 
 从 [MUNGE 联调](08-compute-node-environment.md#after-access)继续，完成集群认证、容器、监控采集程序和网页应用的安装。
 
-受控节点按[本机维护页](12-node-maintenance.md)设置普通 SSH 会话的 GPU 限制。自由节点跳过此项。
+**受控计算节点**　[限制 SSH 会话使用 GPU](../other/bootstrap-acceptance.md#ssh-gpu)。自由节点跳过此项。
 
 ## 4. 分阶段部署
 
-**控制节点 · administrator**　在[第 3.6 步的终端](#controller-shell)按顺序运行。每条命令完成后，执行汇总应显示 `failed=0`、`unreachable=0`。
+**控制节点 · administrator**　在[部署目录](#controller-shell)依次运行以下剧本。汇总应显示 `failed=0`、`unreachable=0`。
 
 <a id="sync-users"></a>
 <a id="sync-ssh"></a>
@@ -208,9 +203,9 @@ epic_playbook playbooks/cluster_hosts.yml --limit compute_nodes
 ### 4.1 同步用户、SSH 公钥和分区授权
 
 ```bash
-epic_playbook playbooks/users.yml --limit "$node"
-epic_playbook playbooks/ssh_access.yml --limit "controllers,$node"
-epic_playbook playbooks/slurm_associations.yml
+sudo ansible-playbook playbooks/users.yml --limit epic-cluster-compute-example-01
+sudo ansible-playbook playbooks/ssh_access.yml --limit controllers,epic-cluster-compute-example-01
+sudo ansible-playbook playbooks/slurm_associations.yml
 ```
 
 <a id="register-slurm"></a>
@@ -218,10 +213,12 @@ epic_playbook playbooks/slurm_associations.yml
 
 ### 4.2 注册 Slurm 节点
 
+**控制节点**　发布配置并查看节点和分区状态。
+
 ```bash
-epic_playbook playbooks/slurm.yml
-scontrol show node "$node"
-scontrol show partition "$node"
+sudo ansible-playbook playbooks/slurm.yml
+scontrol show node epic-cluster-compute-example-01
+scontrol show partition epic-cluster-compute-example-01
 ```
 
 `CPUTot`、`RealMemory`、`Gres` 应与[新机配置](#node-hardware)一致。同名分区只包含新机，状态为 `INACTIVE`。
@@ -232,8 +229,8 @@ scontrol show partition "$node"
 ### 4.3 发布监控和网页应用
 
 ```bash
-epic_playbook playbooks/monitoring.yml
-epic_playbook playbooks/ood.yml
+sudo ansible-playbook playbooks/monitoring.yml
+sudo ansible-playbook playbooks/ood.yml
 ```
 
 在 Prometheus 的 **Targets** 页面确认新机的采集目标为 `UP`。网页应用在[第 5 节](#test-jobs)启动验证。
@@ -245,7 +242,7 @@ epic_playbook playbooks/ood.yml
 仅在新机声明了 `disk_quotas` 时执行。
 
 ```bash
-epic_playbook playbooks/disk_quotas.yml --limit "$node"
+sudo ansible-playbook playbooks/disk_quotas.yml --limit epic-cluster-compute-example-01
 ```
 
 ## 5. 开放分区并验收
@@ -254,11 +251,10 @@ epic_playbook playbooks/disk_quotas.yml --limit "$node"
 
 ### 5.1 给测试账号授权
 
-**控制节点 · administrator**　为测试账号添加新机作业权限。
+**控制节点 · administrator**　将 `smoketest` 换成实际测试账号，添加新机作业权限。
 
 ```bash
-read -rp '测试用户名：' tester
-sudo epic-user edit "$tester" --access "$node=slurm"
+sudo epic-user edit smoketest --access "epic-cluster-compute-example-01=slurm"
 ```
 
 <a id="apply-test-access"></a>
@@ -268,12 +264,11 @@ sudo epic-user plan
 sudo epic-user check
 ```
 
-按 `plan` 中本次授权的 `revision` 部署。输出的关联记录应包含测试账号和新分区。
+将示例版本号 `12` 换成 `plan` 输出的 `revision`。输出的关联记录应包含测试账号和新分区。
 
 ```bash
-read -rp '用户清单版本号：' rev
-sudo epic-user apply --revision "$rev"
-sudo sacctmgr show association where Cluster=epic Partition="$node" format=User,Account,Partition
+sudo epic-user apply --revision 12
+sudo sacctmgr show association where Cluster=epic Partition=epic-cluster-compute-example-01 format=User,Account,Partition
 ```
 
 <a id="open-partition"></a>
@@ -285,8 +280,8 @@ sudo sacctmgr show association where Cluster=epic Partition="$node" format=User,
 **控制节点**　[同步仓库](#first-access)后重新发布 Slurm 配置。分区应显示 `State=UP`。
 
 ```bash
-epic_playbook playbooks/slurm.yml
-scontrol show partition "$node"
+sudo ansible-playbook playbooks/slurm.yml
+scontrol show partition epic-cluster-compute-example-01
 ```
 
 <a id="test-jobs"></a>
@@ -296,9 +291,8 @@ scontrol show partition "$node"
 **控制节点 · 测试账号**　分别提交 CPU 和 GPU 作业。
 
 ```bash
-node=epic-cluster-compute-example-01
-srun -p "$node" --chdir=/tmp -t 00:05:00 hostname -s
-srun -p "$node" --chdir=/tmp -t 00:05:00 --gres=gpu:1 nvidia-smi -L
+srun -p epic-cluster-compute-example-01 --chdir=/tmp -t 00:05:00 hostname -s
+srun -p epic-cluster-compute-example-01 --chdir=/tmp -t 00:05:00 --gres=gpu:1 nvidia-smi -L
 ```
 
 第一条应输出新机名，第二条应列出分配的 GPU。
@@ -309,10 +303,10 @@ srun -p "$node" --chdir=/tmp -t 00:05:00 --gres=gpu:1 nvidia-smi -L
 
 ## 6. 撤销临时授权，分配正式权限
 
-**控制节点 · administrator**　在原终端撤销测试账号的临时权限。
+**控制节点 · administrator**　将 `smoketest` 换成第 5.1 节使用的测试账号。
 
 ```bash
-sudo epic-user edit "$tester" --access "$node=none"
+sudo epic-user edit smoketest --access "epic-cluster-compute-example-01=none"
 ```
 
-按[检查和部署](../admin/commands.md#检查和部署)发布修改。执行 `sudo epic-user show "$tester"`，确认新机权限已撤销。然后按[用户管理](../admin/index.md#修改权限)分配正式权限。
+按[检查和部署](../admin/commands.md#检查和部署)发布修改。执行 `sudo epic-user show smoketest`，确认新机权限已撤销。然后按[用户管理](../admin/index.md#修改权限)分配正式权限。

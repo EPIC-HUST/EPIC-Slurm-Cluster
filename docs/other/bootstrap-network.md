@@ -34,16 +34,21 @@ network:
 
 ```bash
 sudo chmod 600 /etc/netplan/60-epic.yaml
-sudo netplan try --timeout 120
+sudo netplan try
+```
+
+按回车确认配置，然后查看地址和默认路由。
+
+```bash
 ip -br -4 addr
 ip -4 route show default
 ```
 
-应用后内网口应显示 `192.168.77.251/24`，默认路由走校园网口。按校园网要求完成认证。
+内网口应显示 `192.168.77.251/24`，默认路由走校园网口。按校园网要求完成认证。
 
 ## 3. 在控制节点启用 IPv4 转发和 NAT
 
-在控制节点执行 `sudo apt-get install nftables`，将以下规则写入 `/etc/epic-gateway.nft`。
+在控制节点执行 `sudo apt install nftables`，将以下规则写入 `/etc/epic-gateway.nft`。
 
 ```text
 create table ip epic_gateway
@@ -121,7 +126,7 @@ ip -4 route show default
 在计算节点请求外部软件源，收到 HTTP 响应头即表示连通。
 
 ```bash
-curl -4IsS --noproxy '*' --max-time 10 https://download.docker.com/
+curl -I https://download.docker.com/
 ```
 
 继续[部署 Ansible](bootstrap-ansible.md)。
