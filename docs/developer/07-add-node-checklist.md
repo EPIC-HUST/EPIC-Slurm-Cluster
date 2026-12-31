@@ -168,13 +168,14 @@ cluster_network_hosts:
 
 {% include deploy/resources.md %}
 
-新机有独立、已挂载的 `/workspace` 时，在同一文件中加入以下配置。没有工作盘或保留旧布局时省略。工作盘目录和磁盘配额可分别启用。
+新机有独立可写的 `/workspace` 时，先确认挂载点为 `root:root 0755`，不要递归修改盘内权限。按 A100-01 和 3090-01 的配置，在同一文件中加入以下两行。没有工作盘时省略。工作盘目录和磁盘配额可分别启用。
 
 ```yaml
 workspace_enabled: true
+workspace_shared_cache_enabled: true
 ```
 
-默认每人使用自己的缓存。仅在允许本机所有启用账号共同读写 pip 和 Conda 缓存的节点，另加 `workspace_shared_cache_enabled: true`。当前仅 3090-01 试用，详见[工作盘目录与权限](workspace-proposal.md)。
+第二行允许本机所有启用账号共同读写 pip 和 Conda 缓存。需要隔离缓存时省略第二行，详见[工作盘目录与权限](workspace-proposal.md)。
 
 按新机的策略修改计费权重和网页显示名。第 0 节启用了配额的节点，在同一文件中按实际挂载点追加策略。以下是 A100 和 3090 的配置，已有声明无需重复添加。
 

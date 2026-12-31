@@ -54,7 +54,12 @@ cd EPIC-Slurm-Cluster/ansible
 
 - `inventory/hosts.yml` 和 `vars/slurm_partitions.yml` 只保留本次部署的主机和分区。
 - `inventory/group_vars/all/network.yml` 填写控制节点和三台计算节点的内网地址。
-- 在新装且已独立挂载 `/workspace` 的计算节点对应的 `inventory/host_vars/<主机名>.yml` 加入 `workspace_enabled: true`。本例仅新装的 A100 需要这一行。已有集群的 A100 保留旧布局，跳过此项。
+- 本例仅 A100 有工作盘。确认 `/workspace` 已独立挂载且可写，挂载点为 `root:root 0755`，不要递归修改盘内权限。在 `inventory/host_vars/epic-cluster-compute-a100-01.yml` 设置以下两项，允许本机所有启用账号共享包缓存。
+
+```yaml
+workspace_enabled: true
+workspace_shared_cache_enabled: true
+```
 
 在控制节点发布主机名映射。
 

@@ -11,6 +11,24 @@
       {{ members | map(attribute='name') | zip(members | map(attribute='uid'),
          members | map(attribute='gid')) | list
          if workspace_shared_cache_enabled | default(false) | bool else omit }}
+    # Native defaults also work in non-login shells. Keep root off shared caches.
+    pip_root: |
+      # Managed by EPIC workspace
+      [global]
+      cache-dir = /root/.cache/pip
+    pip_system: |
+      # Managed by EPIC workspace
+      [global]
+      cache-dir = /workspace/shared/pip
+    conda_system: |
+      # Managed by EPIC workspace
+      envs_dirs:
+        - /workspace/users/${USER}/envs
+        - ~/.conda/envs
+      pkgs_dirs:
+        - /workspace/shared/conda/by-user/${USER}
+        - ~/.conda/pkgs
+      always_copy: true
   vars:
     active: "{{ identity_users | rejectattr('disabled') | list }}"
     members: "{{ cluster_users | rejectattr('disabled') | list }}"
@@ -20,7 +38,7 @@
   ansible.builtin.debug:
     msg: "{{ workspace_result.summary }}"
 
-- name: Make workspace cache settings available to login and batch shells
+- name: Keep EPIC_WORKSPACE available to login and batch shells
   ansible.builtin.template:
     src: epic-workspace.sh.j2
     dest: /etc/profile.d/epic-workspace.sh

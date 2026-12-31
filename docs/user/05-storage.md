@@ -34,80 +34,47 @@ pwd
 
 ## 推荐目录
 
-### 3090-01
+### A100-01 和 3090-01
 
-在 Jupyter 表单填 `/workspace/users/你的用户名/projects`。这个目录已经建好。`ls /workspace/users` 可列出用户名，个人目录默认仅本人可进入。用 `ls /workspace/groups` 查看组名，用 `id -nG` 确认自己的组。组员可进入 `/workspace/groups/组名/datasets` 和 `/workspace/groups/组名/models`。其他节点的文件不会自动出现在这里。
+在 Jupyter 表单填 `/workspace/users/你的用户名/projects`。个人目录默认仅本人可进入。用 `ls /workspace/groups` 查看组名，用 `id -nG` 确认自己的组。组员可进入 `/workspace/groups/组名/datasets` 和 `/workspace/groups/组名/models`。两台机器的工作盘相互独立。
+
+A100 上原有的 `/workspace/{envs,data,runs,temp}/<组>/<用户>` 和旧缓存仍保留。已有作业可以继续使用原路径。4070 上的小实验可用 `$HOME/epic-fit`。
 
 <a id="workspace-cache"></a>
 
-**3090-01 试用跨用户共享 pip 和 Conda 缓存。** 默认在个人目录 `$EPIC_WORKSPACE/envs` 创建 Conda 环境。Conda 将包文件复制到环境中，避免共享缓存的后续改动影响已安装的文件。
-
-首次加入 `epic-workspace-cache` 组后，请断开 SSH 再登录。登录时自动加载缓存路径。用 `sbatch` 提交非登录脚本时，把以下命令写在脚本内，让它们在计算节点上执行。
-
-```bash
-source /etc/profile.d/epic-workspace.sh
-echo "$PIP_CACHE_DIR" "$CONDA_PKGS_DIRS"
-```
-
-共享缓存启用时，输出应为 `/workspace/shared/pip` 和 `/workspace/shared/conda/pkgs`。看到个人目录时，用 `id -nG` 检查当前会话是否已加入缓存组。
-
-本机所有启用账号都能读写共享缓存，包括其他项目组的用户。安装私有包或不信任其他用户写入的内容时，请在加载上述脚本后切换到个人缓存。以下设置只对当前终端或作业及其子进程生效。
-
-```bash
-export PIP_CACHE_DIR="$EPIC_WORKSPACE/.cache/pip"
-export CONDA_PKGS_DIRS="$EPIC_WORKSPACE/.cache/conda/pkgs"
-```
-
-### A100 和 4070
-
-A100-01 的 `/workspace` 可存放环境、数据和结果。RTX4070 节点的小实验可用 `$HOME/epic-fit`。不同节点的主目录相互独立。
-
-```text
-/workspace/envs/<group>/<user>/    Python 环境
-/workspace/data/<group>/<user>/    数据集副本
-/workspace/runs/<group>/<user>/    日志、模型和实验结果
-/workspace/temp/<group>/<user>/    可再生成的临时文件
-```
-
 ## 设置 pip 和 conda 缓存
 
-以下示例仅用于 A100 的原有布局。3090 用户跳过本节。
+A100-01 和 3090-01 各自在本机共享 pip 和 Conda 包缓存。**配置更新后请重新登录**，让新会话取得缓存组权限并避免继承旧变量。终端和 `sbatch` 作业都直接读取本机配置，无需加载工作盘脚本或导出缓存变量。
 
-### pip
+在计算节点上检查实际路径。
 
 ```bash
-mkdir -p "/workspace/.pip-cache/$USER"
-export PIP_CACHE_DIR="/workspace/.pip-cache/$USER"
-python -m pip cache dir
+/usr/local/miniconda3/bin/python -m pip cache dir
+conda config --show envs_dirs pkgs_dirs always_copy
+readlink -f "/workspace/shared/conda/by-user/$USER"
 ```
 
-最后一行应显示指定的缓存目录。
+pip 默认使用 `/workspace/shared/pip`。Conda 的 `pkgs_dirs` 中，每人的 `by-user` 入口都指向 `/workspace/shared/conda/pkgs`，另有个人目录 `~/.conda/pkgs`。若旧路径仍排在前面，检查自己的 `~/.condarc`、`~/.bashrc` 和作业脚本。个人配置、继承的环境变量或命令行选项可能改变默认值。
 
-### conda
+**其他项目组的用户也能读写共享缓存。** 安装私有包或不信任缓存内容时，pip 单次安装可加 `--no-cache-dir`。Conda 会合并多处配置，安装前务必确认 `pkgs_dirs` 只包含可信的个人目录。
 
-```bash
-mkdir -p "/workspace/.conda-cache/$USER"
-conda config --add pkgs_dirs "/workspace/.conda-cache/$USER"
-conda config --show pkgs_dirs
-```
+<a id="conda"></a>
 
-### 创建 conda 环境
+### 创建和激活 Conda 环境
 
-将 `EPIC-RL` 换成实际组名。
+按名称创建环境时，系统默认依次使用 `/workspace/users/你的用户名/envs` 和 `~/.conda/envs`。环境仍归个人使用，Conda 默认复制包文件，避免共享缓存的后续改动影响已安装的文件。
 
 ```bash
-envdir="/workspace/envs/EPIC-RL/$USER"
-mkdir -p "$envdir"
-conda create --prefix "$envdir/demo" python=3.11
-conda activate "$envdir/demo"
+conda create -n demo python=3.11
+conda activate demo
 command -v python
 ```
 
-`python` 应指向新环境下的 `bin/python`。在批处理脚本中按实际 conda 安装路径激活环境。
+批处理脚本中先初始化 Conda，再激活环境。使用 A100 上已有环境时，可将 `demo` 换成原环境的绝对路径，例如 `"/workspace/envs/EPIC-RL/$USER/demo"`。
 
 ```bash
 source /usr/local/miniconda3/etc/profile.d/conda.sh
-conda activate "/workspace/envs/EPIC-RL/$USER/demo"
+conda activate demo
 ```
 
 ## 检查和清理

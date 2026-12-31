@@ -20,11 +20,11 @@ if sys.platform == "linux":
 
 class WorkspaceDeploymentTests(unittest.TestCase):
     def test_explicit_rollout_after_identity(self):
-        enabled = [p.stem for p in (ANSIBLE / "inventory/host_vars").glob("*.yml")
-                   if yaml.safe_load(p.read_text(encoding="utf8")).get("workspace_enabled")]
-        self.assertEqual(enabled, ["epic-cluster-compute-3090-01"])
-        shared = [p.stem for p in (ANSIBLE / "inventory/host_vars").glob("*.yml")
-                  if yaml.safe_load(p.read_text(encoding="utf8")).get("workspace_shared_cache_enabled")]
+        hosts = {p.stem: yaml.safe_load(p.read_text(encoding="utf8"))
+                 for p in (ANSIBLE / "inventory/host_vars").glob("*.yml")}
+        enabled = {name for name, host in hosts.items() if host.get("workspace_enabled")}
+        self.assertEqual(enabled, {"epic-cluster-compute-3090-01", "epic-cluster-compute-a100-01"})
+        shared = {name for name, host in hosts.items() if host.get("workspace_shared_cache_enabled")}
         self.assertEqual(shared, enabled)
         roles = yaml.safe_load((ANSIBLE / "playbooks/users.yml").read_text())[0]["roles"]
         self.assertEqual(roles[0], "identity")
@@ -59,7 +59,11 @@ class WorkspaceTests(unittest.TestCase):
             plan = ws.reconcile(self.root, [], [], True, cache_users=[])
             self.assertTrue(plan["cache_group_changed"])
             self.assertEqual(plan["cache_acl_changes"], 2)
+            self.assertEqual(plan["cache_alias_changes"], 1)
             self.assertFalse(list(self.root.iterdir()))
+            for invalid in ("root", "../alice", "alice,bob"):
+                with self.assertRaisesRegex(ValueError, "cache identity"):
+                    ws.reconcile(self.root, [], [], False, cache_users=[(invalid, 10001, 10001)])
             (self.root / "shared").symlink_to(self.root)
             with self.assertRaises(ValueError):
                 ws.reconcile(self.root, [], [], False, cache_users=[])
@@ -73,6 +77,9 @@ class WorkspaceTests(unittest.TestCase):
         for name, _, _, mode in rows:
             (self.root / name).mkdir()
             (self.root / name).chmod(mode)
+        aliases = self.root / ws.BY_USER
+        (aliases / "root").symlink_to("/root/.conda/pkgs")
+        (aliases / "alice").symlink_to("../pkgs")
         original_stat = Path.lstat
 
         def as_root(path):
@@ -90,42 +97,69 @@ class WorkspaceTests(unittest.TestCase):
             run.assert_not_called()
             ws.reconcile(self.root, [], [], False, cache_users=[])
             run.assert_called_once_with(["gpasswd", "--members", "", ws.CACHE_GROUP], check=True)
+            self.assertFalse((aliases / "alice").is_symlink())
+            self.assertEqual(os.readlink(aliases / "root"), "/root/.conda/pkgs")
             ws.reconcile(self.root, [], [], False)
+            self.assertFalse(list(aliases.iterdir()))
             for cache in ws.CACHES:
                 self.assertEqual((self.root / cache).stat().st_mode & 0o7777, 0o700)
 
-    def test_profile_cache_selection(self):
-        env = jinja2.Environment()
-        env.filters["bool"] = bool
+    def test_alias_targets_and_conflicts(self):
+        links, stale = ws.cache_links(self.root, ["alice"])
+        self.assertEqual(links, {"alice": "../pkgs", "root": "/root/.conda/pkgs"})
+        self.assertFalse(stale)
+        (self.root / "root").symlink_to("../pkgs")
+        with self.assertRaisesRegex(ValueError, "alias"):
+            ws.cache_links(self.root, ["alice"])
+        self.assertEqual(os.readlink(self.root / "root"), "../pkgs")
+
+    def test_native_configuration_preflight_and_opt_out(self):
+        params = yaml.safe_load((ANSIBLE / "roles/workspace/tasks/main.yml").read_text())[0]["epic_workspace"]
+        conda = yaml.safe_load(params["conda_system"])
+        self.assertEqual(conda["envs_dirs"], ["/workspace/users/${USER}/envs", "~/.conda/envs"])
+        self.assertEqual(conda["pkgs_dirs"], ["/workspace/shared/conda/by-user/${USER}", "~/.conda/pkgs"])
+        self.assertIs(conda["always_copy"], True)
+        changes = ws.config_plan(self.root, params, True)
+        self.assertFalse(list(self.root.iterdir()))
+        self.assertEqual(changes[0][0], self.root / "root/.config/pip/pip.conf")
+        self.assertIn(b"cache-dir = /root/.cache/pip", changes[0][1])
+        self.assertIn(b"cache-dir = /workspace/shared/pip", changes[1][1])
+        ws.apply_configs(changes)
+        original_stat = Path.lstat
+
+        def as_root(path):
+            entry = list(original_stat(path))
+            entry[4] = 0
+            return os.stat_result(entry)
+
+        with patch.object(Path, "lstat", as_root):
+            self.assertFalse(ws.config_plan(self.root, params, True))
+            disabled = ws.config_plan(self.root, params, False)
+            self.assertEqual(disabled[-1][0], changes[0][0])
+            ws.apply_configs(disabled)
+            self.assertFalse(ws.config_plan(self.root, params, False))
+            pip = self.root / "etc/pip.conf"
+            pip.write_text("[global]\ntimeout = 15\n")
+            with self.assertRaisesRegex(ValueError, "unmanaged"):
+                ws.config_plan(self.root, params, True)
+            self.assertIn("timeout = 15", pip.read_text())
+            (self.root / "root/.config/pip").rmdir()
+            (self.root / "root/.config/pip").symlink_to(self.root)
+            with self.assertRaisesRegex(ValueError, "Unsafe"):
+                ws.config_plan(self.root, params, True)
+
+    def test_profile_only_exports_workspace(self):
         source = (ANSIBLE / "roles/workspace/templates/epic-workspace.sh.j2").read_text()
-        template = env.from_string(source.replace("/workspace", str(self.root)))
+        self.assertNotIn("PIP_", source)
+        self.assertNotIn("CONDA_", source)
         home = self.root / "users/alice"
         home.mkdir(parents=True)
-        for cache in ws.CACHES:
-            (self.root / cache).mkdir(parents=True)
-
-        def profile(enabled=True, uid=10001, groups="alice epic-workspace-cache"):
-            script = """
-            id() {
-                case "$1" in
-                    -un) echo alice ;;
-                    -u) echo "$uid" ;;
-                    -Gn) echo "$groups" ;;
-                esac
-            }
-            """ + template.render(workspace_shared_cache_enabled=enabled) + """
-            echo "$PIP_CACHE_DIR $CONDA_PKGS_DIRS $CONDA_ALWAYS_COPY $CONDA_ENVS_PATH"
-            """
-            return subprocess.check_output(["/bin/sh", "-c", script], text=True,
-                                           env={"uid": str(uid), "groups": groups}).split()
-
-        private = [str(home / ".cache/pip"), str(home / ".cache/conda/pkgs"), str(home / "envs")]
-        self.assertEqual(profile(), [str(self.root / cache) for cache in ws.CACHES] + ["true", str(home / "envs")])
-        self.assertEqual(profile(False), private)
-        self.assertEqual(profile(uid=0), [])
-        self.assertEqual(profile(groups="alice"), private)
-        (self.root / "shared/conda/pkgs").rmdir()
-        self.assertEqual(profile(), [str(self.root / "shared/pip"), *private[1:]])
+        script = """
+        id() { case "$1" in -un) echo alice ;; -u) echo "$uid" ;; esac; }
+        """ + source.replace("/workspace", str(self.root)) + '\necho "$EPIC_WORKSPACE"'
+        for uid, expected in (("10001", str(home)), ("0", "")):
+            result = subprocess.check_output(["/bin/sh", "-c", script], text=True, env={"uid": uid})
+            self.assertEqual(result.strip(), expected)
 
     def test_mount_required_even_if_directory_exists(self):
         with self.assertRaisesRegex(ValueError, "mounted filesystem"):

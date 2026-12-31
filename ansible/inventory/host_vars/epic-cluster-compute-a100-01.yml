@@ -24,6 +24,10 @@ ood_display_name: "A100 40 GB × 8 — Node 01 — Controlled"
 # One full GPU is one billing unit; four shards add up to the same cost.
 slurm_tres_billing_weights: "CPU=0.1,GRES/gpu=1,GRES/shard=0.25"
 
+# Opt in only after mounting this node's local work disk.
+workspace_enabled: true
+workspace_shared_cache_enabled: true
+
 # Filesystem quota policy. Filesystem initialization is manual; Ansible only
 # maintains limits after user identities and quota accounting already exist.
 disk_quotas:
