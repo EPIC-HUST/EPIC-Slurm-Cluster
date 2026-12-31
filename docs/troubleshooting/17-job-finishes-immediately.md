@@ -1,7 +1,8 @@
 ---
 layout: default
 title: 作业几秒就显示完成
-parent: 故障排查
+parent: 运行实验时出错
+grand_parent: 一般用户
 nav_order: 17
 ---
 
@@ -9,21 +10,7 @@ nav_order: 17
 
 # 作业几秒就显示完成
 
-预计跑一晚的训练，几秒就变成 `COMPLETED`，先看这次提交的脚本究竟执行到了哪一步。批处理脚本可以正常退出，却只执行了模板里的检查命令，或者跳过了真正的训练。
-
-## 确认作业号、耗时和退出码
-
-在[控制节点终端](../user/07-cmd-access.md)查询记录，把 `12345` 换成你的作业号。数组作业请找到对应的子任务下标。
-
-```bash
-sacct -j 12345 --format=JobID%24,JobName%32,State%24,ExitCode,Elapsed,NodeList%40
-```
-
-对照主作业、`.batch` 和其他作业步。若出现 `FAILED`、`TIMEOUT` 或非零退出码，请按[作业立即失败](02-job-failed.md)查第一条相关错误。主作业是 `COMPLETED`、退出码为 `0:0` 时，仍需核对程序日志和实际产物。
-
-## 找到这一次的输出
-
-若控制器还保留作业详情，运行 `scontrol show job 12345`，记下 `WorkDir`、`StdOut` 和 `StdErr`。旧记录已清理时，按[提交入口找日志](../user/job-status.md#logs)。
+`COMPLETED` 表示脚本成功退出。若缺少训练结果，打开[本次作业的日志](../user/job-status.md#logs)，查看脚本实际执行了什么。
 
 | 看到的情况 | 下一步 |
 | --- | --- |
@@ -33,16 +20,12 @@ sacct -j 12345 --format=JobID%24,JobName%32,State%24,ExitCode,Elapsed,NodeList%4
 | 找不到 `output.log` | 日志名由提交方式和输出配置决定。核对 `--output`、`--error`、作业号和数组下标，再检查日志目录是否在提交前就存在。 |
 | 目录也打不开 | 先分清路径在哪台机器上。计算节点的 `/home` 和 `/workspace` 只能在对应节点查看，可以用该节点的 [OOD Shell](../user/interactive-apps.md)。 |
 
-**缺少一个 `output.log` 不能证明 NFS 断开。** 若报错路径确实在 `/srv/epic/ood` 下，且目录访问超时、出现 I/O 错误或同节点多个会话都打不开，请保留时间、节点和完整路径，交给管理员[检查 OOD 共享挂载](08-ood-session-storage.md)。
-{: .pg-note }
+## 让 Slurm 记录训练程序的退出码
 
-## 用一小份输入验证
-
-如果训练是 Bash 脚本的最后一步，可以把下面两行放在环境加载和目录切换之后。请把最后一行替换为实际训练命令。`exec` 让训练程序的退出状态直接成为脚本的退出状态，适用于训练结束后无需再清理或复制文件的情况。
+将训练命令放在批处理脚本末尾。
 
 ```bash
-echo "Starting training on $(hostname) in $PWD"
 exec python train.py
 ```
 
-先用小数据集跑一次，确认日志有启动标记和训练进度，输出目录出现预期文件。若仍瞬间结束，请将作业号、提交入口、实际执行的最后几条命令和脱敏日志发给管理员。
+重新提交后，日志应出现训练记录，结果目录应生成本次输出。

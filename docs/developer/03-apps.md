@@ -1,13 +1,14 @@
 ---
 layout: default
 title: IAPP 开发
-parent: 开发者指南
+parent: 修改集群配置和应用
+grand_parent: 超级管理员
 nav_order: 3
 ---
 
 # IAPP 开发
 
-在 JupyterLab 表单里选了 **Shared GPU (1/4)**，Slurm 最终应该收到什么？沿着这次提交查看 `apps/IAPP_jupyter/`，就能找到资源选项从网页到计算节点的每一步。
+交互应用的目录以 `IAPP_` 开头。表单提供资源选项，提交模板把选择转换为 Slurm 参数。
 
 ## 从表单追到作业
 
@@ -27,21 +28,11 @@ nav_order: 3
 1. 找到 `ansible/roles/ood_apps/templates/partitions.yml.j2`。它从主机变量、分区和用户授权生成 `/etc/ood/config/site.d/partitions.yml`。表单读取 `allowed_users`，显示友好名称，提交完整分区名。
 2. 切换主机时按 `gpu_max` 和 `gpu_shards_per_gpu` 更新选项。在每卡四份的节点上，四分之一卡对应 `shard:1`。同样的请求在每卡两份的节点上代表半张卡。
 3. 提交模板再校验一次所选主机允许的规格。选择 **No GPU** 时省略 GPU 参数。整卡与分片互斥，`extra_sbatch` 中的 `--gres`、`--gpus` 和 `-G` 会被拒绝。
-4. 检查其他应用是否也有同一字段。Script 表单区分每项任务的 CPU 和 GPU，用到了 `cpus_per_task` 和 `array`。不要只在 JupyterLab 中改一次就假定所有表单都会跟着变。
+4. 修改 Script 时，用 `cpus_per_task` 和 `array` 设置单个任务的 CPU 数和数组范围。
 
-网页筛选帮助用户选择。最终能否提交，仍由 Slurm 的关联和资源策略决定。需要连接会话的交互应用最多申请 32 小时。Script 按批处理作业设置时限，最长 336 小时。
-{: .pg-note }
-
-## 发布前确认
+## 发布与验证
 
 - **应用目录**在 `apps/`。要发布普通应用，核对 `ansible/inventory/group_vars/all/ood.yml` 中的 `ood_system_applications`。需要放到首页时，再查 `ood_dashboard_pinned_apps`。仓库里存在目录并不意味着已经发布。
 - **运行时**装在计算节点。使用约定的系统路径或 PATH，安装和验收见[计算节点环境](08-compute-node-environment.md)。需要在每台节点预检的程序还要核对 `ood_compute_runtime_executables`。
-- **文件位置**要区分 OOD 的小型共享会话目录和目标主机上的工作目录。会话配置、连接信息用于启动和代理，数据集与训练结果留在用户指定的工作目录。错误输出不要包含令牌或连接密码。
 
-由超级管理员按[部署流程](../other/01-lab-deployment.md)检查 `playbooks/ood.yml` 的影响范围。角色把应用发布到 `/opt/ood_apps/epic/`，再链接到 `/var/www/ood/apps/sys/`。应用文件或链接变化可能触发所有用户的 PUN 重启，发布前需评估对现有会话的影响。
-
-## 从用户入口验收
-
-用有目标分区权限的测试账户打开表单，切换主机并核对选项。先提交一个短的无 GPU 任务，连接后验证工作目录。涉及 GPU 变更时再核对[作业实际分配](../user/04-shared-resources.md#检查分配结果)。测试结束后释放资源。
-
-再验证一个错误选项，例如在附加参数中重复申请 GPU。页面应报告冲突，并且没有新增作业。若已分配资源但连接失败，按[交互应用连接故障](../troubleshooting/03-interactive-app.md)检查启动日志和会话目录。把使用到的字段、预期结果和失败提示同步到[交互应用指南](../user/interactive-apps.md)。
+按[发布应用](../other/01-lab-deployment.md)更新 OOD。打开修改过的表单，选择主机和资源并提交。用 `scontrol show job 作业号` 查看 `Partition` 和 `ReqTRES`，两项应与选择一致。

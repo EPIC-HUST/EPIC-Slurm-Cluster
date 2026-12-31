@@ -1,21 +1,15 @@
 # EPIC Slurm Cluster
 
-EPIC 是一个以 Open OnDemand 为网页入口、Slurm 为任务调度器的实验室计算集群。仓库包含集群配置、Ansible 部署代码、OOD Interactive Apps、监控配置和项目文档。
+通过 [Open OnDemand 网页门户](https://epic-cluster-controller-01:8443/)申请计算资源，Slurm 负责安排作业。第一次使用先打开[在线文档](https://epic-hust.github.io/EPIC-Slurm-Cluster/)。在仓库中也可以跟着下面的教程操作。
 
-## 从这里开始
-
-打开[在线文档](https://epic-hust.github.io/EPIC-Slurm-Cluster/)，或直接在仓库中按任务查阅。
-
-| 我想做什么 | 从哪里开始 |
+| 你要做什么 | 从哪里开始 |
 | --- | --- |
-| 第一次使用集群 | [快速入门](docs/user/start.md) |
-| 提交实验、管理数据或连接节点 | [用户指南](docs/user/index.md) |
-| 维护账户、授权和作业 | [管理员指南](docs/admin/index.md) |
-| 给现有集群加一台服务器 | [新增计算节点教程](docs/developer/07-add-node-checklist.md) |
-| 查某台服务器的配置、安装来源和待办 | [各节点维护状态](docs/developer/12-node-maintenance.md) |
-| 部署服务、巡检节点或维护存储 | [系统运维](docs/developer/operations.md) |
-| 修改代码、配置、应用或文档 | [开发者指南](docs/developer/index.md) |
-| 从空机搭建整套集群 | [部署指南](docs/other/03-development-records.md) |
-| 定位错误或查命令 | [故障排查](docs/troubleshooting/index.md) · [术语与命令速查](docs/other/reference.md) |
+| [一般用户](docs/user/index.md) | [第一次登录](docs/user/01-quick-start.md) → [提交作业和查看结果](docs/user/first-batch.md) → [跑一次 GPU 训练](docs/user/first-training.md) |
+| [一般管理员](docs/admin/index.md) | [查找、新增、修改和停用用户](docs/admin/index.md) · [处理作业](docs/admin/jobs.md) |
+| [超级管理员](docs/developer/operations.md) | [维护节点](docs/developer/05-operations.md) · [新增节点](docs/developer/07-add-node-checklist.md) · [部署集群](docs/other/03-development-records.md) |
 
-[提交问题或需求](https://github.com/epic-hust/EPIC-Slurm-Cluster/issues/new/choose)时，请附上复现步骤、相关作业号和脱敏后的日志片段。
+## 常用入口
+
+- 运行实验遇到问题，先按[看到的现象](docs/user/problems.md)查。管理员可以从[故障排查](docs/troubleshooting/index.md)找到对应服务。
+- 增加机器时按[新增计算节点](docs/developer/07-add-node-checklist.md)操作。已有站点更新配置见[发布一次变更](docs/other/01-lab-deployment.md)。从空机建站另见[部署指南](docs/other/03-development-records.md)。
+- 需要修改仓库时，先查[配置、模板和测试的位置](docs/developer/index.md)。[提交问题](https://github.com/epic-hust/EPIC-Slurm-Cluster/issues/new/choose)时请提供复现步骤和脱敏日志。

@@ -1,15 +1,15 @@
 ---
 layout: default
 title: 各节点维护状态
-parent: 系统运维
-nav_order: 0
+parent: 超级管理员
+nav_order: 2
 has_children: true
 has_toc: false
 ---
 
 # 各节点维护状态
 
-**核对日期为 2026-12-31。** 点击节点名查看这台机器的配置入口、软件来源和待验证事项。接入新机时，按[新增计算节点教程](07-add-node-checklist.md)操作，具体参数和进度记在下方对应的机器页面。当天是否接单、是否有训练在跑，请在控制节点按[服务巡检与节点维护](05-operations.md)实时检查。
+**记录日期为 2026-12-31。** 点击节点名查看本机配置与维护进度。[新增计算节点](07-add-node-checklist.md) · [重启计算节点](05-operations.md#maintenance)
 
 | 节点 | 当前职责 | 下次维护先看 |
 | --- | --- | --- |
@@ -48,24 +48,7 @@ has_toc: false
 
 ## 如何复核和更新
 
-在**要维护的主机**上执行以下只读检查。网络配置以接口实际归属为准。查询软件包时先解析符号链接，例如 `slurmd` 在现有计算节点上指向 `slurmd-wlm`。
-
-```bash
-hostname
-grep PRETTY_NAME /etc/os-release
-uname -r
-ls /etc/netplan/
-ip -4 route show default
-systemctl --failed --no-pager
-findmnt -T /home -o TARGET,SOURCE,FSTYPE
-apt-cache policy slurmctld slurmdbd slurmd slurm-client
-for name in slurmctld slurmd nvidia-smi nvcc docker; do
-  path=$(command -v "$name") || continue
-  real=$(readlink -f "$path")
-  printf '%s -> %s\n' "$name" "$real"
-  dpkg-query -S "$real" || echo "需另查安装来源"
-done
-```
+只查询本次变更涉及的项目，在对应节点页更新结果。
 
 | 要确认什么 | 在对应主机上检查 |
 | --- | --- |
@@ -73,10 +56,8 @@ done
 | 本机服务从哪里启动 | 用 `systemctl cat 单元名` 查看文件和覆盖项，用 `journalctl -b -u 单元名` 查本次启动记录。 |
 | 配额采集是否推进 | 在已配置配额的机器上查 `systemctl list-timers --all epic-disk-quota-collector.timer`，对照控制节点 `/srv/epic/ood/quota/` 的报告时间。 |
 
-**交接时只更新发生变化的节点。** 在对应节点页标注复核日期、配置入口、实际结果和下一步。重启验证通过后把结果写回原条目。只改了模板时保留现场差异。凭据、事件取证和备份位置留在受限记录中。
-
 ## 给新主机增加维护页
 
 在 `docs/developer/nodes/` 中复制同类节点的页面，以机器短名命名，例如 `rtx3090-01.md`。更新 `title`、一级标题和 `nav_order`，保留 `parent: 各节点维护状态` 和 `grand_parent: 系统运维`。在本页首表加上新页面链接，同步更新软件版本表和[地址分配记录](11-network-address-plan.md#地址分配)。
 
-用新机实测结果替换原记录。写明核对日期、完整主机名、职责、地址与网卡管理方式、系统和软件版本及来源、磁盘挂载、仓库可恢复的配置、本机保留项及下次验收方法。未核实的项目标为待查。
+填写主机名、角色、地址、已安装版本和本机配置。在本页的节点表中添加链接，打开链接确认记录对应新机。

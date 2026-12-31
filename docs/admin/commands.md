@@ -1,32 +1,21 @@
 ---
 layout: default
-title: 管理员命令参考
-parent: 管理员指南
-nav_order: 3
+title: 用户管理命令对照
+parent: 一般管理员
+nav_order: 1
 ---
 
 <a id="管理员可用命令"></a>
 
-# 管理员命令参考
+<a id="管理员命令参考"></a>
 
-打开 [OOD 控制节点终端](../user/07-cmd-access.md)，先用 `epic-user --help` 或 `epic-user edit --help` 查参数。网页和命令行操作的是同一份清单。已经在网页保存的变更可以直接从计划开始检查。
+# 用户管理命令对照
 
-| 我要做什么 | 入口 |
-| --- | --- |
-| 核对用户名、权限和操作记录 | [查询与筛选](#查询与筛选) |
-| 开户，给用户分配一个或多个组 | [新增用户](#新增用户) |
-| 给已有用户添加 SSH 或 Slurm 权限 | [调整授权](#调整授权) |
-| 续期、停用或恢复 | [账户状态](#续期停用与恢复) |
-| 部署、延后离线节点或恢复同步 | [检查和部署](#检查和部署) |
-| 给已部署的普通用户设置门户密码 | [修改 OOD 密码](#修改-ood-密码) |
+在[控制节点终端](../user/07-cmd-access.md)执行。以下命令里的用户名、UID 和节点名均为示例。开户、改权限、续期、停用和恢复后，统一执行[检查和部署](#检查和部署)。
 
 <a id="查询和部署"></a>
 
-网页「待部署」里的「查看终端命令」会根据当前版本和节点选择生成命令，复制后请先核对。下面的用户名、UID、版本号和节点名均为示例。
-
 ## 查询与筛选
-
-终端中的 `list` 和 `show` 同样显示已保存的清单，实际部署范围用 `plan` 核对。
 
 ```bash
 sudo epic-user list
@@ -38,20 +27,11 @@ sudo epic-user show visitor
 sudo epic-user history --last 10
 ```
 
-两类管理员查看帮助、只读浏览清单、快照和日志均无需 sudo。新加入管理员组后请重新登录。最新清单保存在 `registry.yml`，最近一次成功部署的基线保存在 `applied.yml`，首次部署前可能还没有基线。修改请通过网页或 `sudo epic-user`，以保留校验和操作记录。
-
-```bash
-epic-user --help
-epic-user add --help
-ls -l /srv/epic/registry/snapshots/
-less /srv/epic/registry/registry.yml
-less /srv/epic/registry/applied.yml
-tail -n 10 /srv/epic/registry/history.jsonl
-```
+`show` 输出中的 `status` 是账户状态，`expires_at` 是截止日，`access` 是各节点的授权。
 
 ## 新增用户
 
-下面的命令对应[访客开通示例](users.md#网页操作)。如果已在网页保存，请跳过这条命令。
+为访客开通 90 天的 RTX4070-01 作业权限。
 
 ```bash
 sudo epic-user add visitor --uid 10901 --account epic-rl --groups EPIC-RL \
@@ -89,31 +69,40 @@ sudo epic-user add exampleuser --uid 10099 --account epic-rl \
 | 延长 90 天 | `sudo epic-user renew visitor --days 90` |
 | 永久有效 | `sudo epic-user renew visitor --permanent` |
 
-执行 `sudo epic-user disable exampleuser` 可人工停用账户，执行 `sudo epic-user enable exampleuser` 可恢复账户。两者都需要部署。
-
-如需手动处理已部署清单中的到期账户，先运行 `sudo epic-user expire --check` 预览。核对名单后，`sudo epic-user expire` 会**立即回收**访问权限并取消排队作业，无需再执行 `apply`。
+| 操作 | 命令 |
+| --- | --- |
+| 停用 | `sudo epic-user disable exampleuser` |
+| 恢复 | `sudo epic-user enable exampleuser` |
+| 立即回收到期权限并取消排队作业 | `sudo epic-user expire`，直接生效 |
 
 ## 检查和部署
 
-`validate` 校验清单，`plan` 显示差异和执行范围，两者都不连接计算节点。`check` 检查节点和 SlurmDBD 的实际状态。`apply` 才执行部署。
+查看本次变更，执行检查。
 
 ```bash
-sudo epic-user validate
 sudo epic-user plan
 sudo epic-user check
 ```
 
-核对计划和检查结果后，执行 `sudo epic-user apply`。多人协作时建议指定刚审阅的版本，例如 `sudo epic-user apply --revision 12`。若清单已变化，命令会中止，请重新预览和检查。
+用 `plan` 输出的 `revision` 部署。示例版本为 12。再次查看计划，本次变更应已清空。
 
-若要延后某台计算节点，请在三个阶段使用相同的 `--defer` 参数。
+```bash
+sudo epic-user apply --revision 12
+sudo epic-user plan
+```
+
+### 延后离线节点
 
 ```bash
 sudo epic-user plan  --defer epic-cluster-compute-a100-01
 sudo epic-user check --defer epic-cluster-compute-a100-01
 sudo epic-user apply --defer epic-cluster-compute-a100-01
+sudo epic-user plan
 ```
 
-节点恢复后，将三个阶段的参数改为 `--resume`。可以重复指定 `--defer` 或 `--resume` 处理多台节点。即使用 `--full` 全量部署，也要显式恢复已延后的节点。
+节点应列在 `deferred_hosts` 中。
+
+### 恢复节点同步
 
 ```bash
 sudo epic-user plan  --resume epic-cluster-compute-a100-01
@@ -122,20 +111,12 @@ sudo epic-user apply --resume epic-cluster-compute-a100-01
 sudo epic-user plan
 ```
 
-最后一次 `plan` 用来确认积压任务已补齐。新增和恢复用户还需[设置 OOD 密码并核对访问权限](users.md#4-设置密码并确认能用)。
+`plan` 中的 `deferred_hosts` 和 `pending` 应不再列出该节点。
 
 ## 修改 OOD 密码
 
-在交互式终端中运行以下命令，按提示输入新密码并确认。不要将密码写进命令、工单或用户清单。
+按提示输入两次新密码。普通用户可立即用新密码登录。
 
 ```bash
 sudo epic-user ood-passwd exampleuser
 ```
-
-目标必须是已部署且有效的普通账户。命令会核对控制节点的 UID、GID、登录 shell 和管理员组。管理员、未部署、停用、过期或相关部署中断的账户不能通过此命令重置密码。恢复用户后需先成功部署，再设置密码。管理员自身的密码问题由超级管理员处理。
-
-密码写入 OOD 认证文件。操作日志记录操作者、目标用户、时间和操作结果，不保存口令或哈希。
-
-## 旧命令迁移
-
-超级管理员部署新版 `administrators.yml` 后，`epic-operators` 的 sudo 入口只剩 `/usr/local/sbin/epic-user`。过去使用的 `sudo git`、`sudo env … ansible-playbook` 和直接 `sudo htpasswd` 授权同时撤销。若仍能使用旧命令，请联系超级管理员检查 `sudo -l` 及其他组授权。

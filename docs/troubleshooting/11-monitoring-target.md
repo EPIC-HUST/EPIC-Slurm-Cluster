@@ -2,12 +2,13 @@
 layout: default
 title: Prometheus target 或 exporter 下线
 parent: 故障排查
+grand_parent: 超级管理员
 nav_order: 11
 ---
 
 # Prometheus target 或 exporter 下线
 
-图表空白时，先在 Prometheus 的 **Targets** 页面找到对应的 `job` 和 `instance`，记下完整抓取地址、最近一次抓取时间及错误信息。监控目标显示 `DOWN` 表示这次抓取没有成功，计算节点是否还能接作业要另查 [Slurm 节点状态](12-node-state.md)。
+在 Prometheus 的 **Targets** 页面打开状态为 `DOWN` 的目标，读取 `Last Error`。
 
 ## 先看受影响的范围
 
@@ -20,7 +21,7 @@ nav_order: 11
 
 ## 根据目标找服务
 
-以下是仓库的默认配置，现场以 Targets 显示的地址为准。
+按目标的 `job` 名找到对应服务。
 
 | job | 端口 | 对应组件 |
 | --- | ---: | --- |
@@ -37,6 +38,4 @@ systemctl status nvidia-dcgm-exporter.service --no-pager
 sudo journalctl -u nvidia-dcgm-exporter.service --since today --no-pager
 ```
 
-DCGM Exporter 使用管理员维护的 rootful Docker。请由超级管理员检查容器和 GPU 运行环境，不要给普通用户增加 `docker` 组权限。
-
-修复后等目标完成下一轮抓取。仓库中硬件指标通常每 10 秒抓取一次，Slurm 的部分指标间隔为 2 或 5 分钟。确认最近抓取成功，并在原图表核对新样本。若监控中断影响使用者，请说明受影响的主机和时间范围。
+修复后等下一轮抓取，目标应恢复为 `UP`。

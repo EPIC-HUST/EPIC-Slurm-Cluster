@@ -1,13 +1,14 @@
 ---
 layout: default
 title: Ansible 架构
-parent: 开发者指南
+parent: 修改集群配置和应用
+grand_parent: 超级管理员
 nav_order: 2
 ---
 
 # Ansible 架构
 
-给一个人增加提交权限，和给集群增加一台计算节点，都会影响 OOD 的主机菜单。前者通过 `epic-user` 向 Ansible 传递指定版本的清单，后者由超级管理员发布主机和分区配置。排查「我已经改了，为什么没生效」时，先看执行的是哪条路径。
+Ansible 运行在控制节点上。它从主机清单确定目标，按剧本依次检查和修改这些机器。要看懂一次部署，先找谁发起它、它读了哪份数据、它会动哪些主机。
 
 ## 数据流
 
@@ -32,7 +33,9 @@ nav_order: 2
 
 ### 保存与部署
 
-`tools/epic_user.py` 在控制节点持有文件锁，校验后原子替换清单。部署时将完整的 `epic_registry` 和本次 `epic_plan` 写到临时请求，交给 Ansible。`ansible/vars/users.yml` 默认读取基线，部署请求则通过额外变量覆盖这份输入。
+网页和命令行都写入 `registry.yml`。部署成功后，`applied.yml` 记录已生效的配置。
+
+在代码里，`tools/epic_user.py` 用文件锁防止两个人同时覆盖清单。它把想要的完整名单和这一次具体要做的事情一起交给 Ansible，分别叫 `epic_registry` 和 `epic_plan`。只有这次部署请求会覆盖 `ansible/vars/users.yml` 默认读取的那份已部署名单。
 
 | `/srv/epic/registry/` 内的文件 | 回答的问题 |
 | --- | --- |
@@ -44,15 +47,12 @@ nav_order: 2
 
 检查不会推进基线。执行失败时保留重试范围，即使后来把用户改回原样，也可能需要重新校准。成功后写入快照和基线。只改变延后选择、没有实际用户任务时，工具也可以单独保存选择。
 
-**遇到部署中断时，保留重试文件。** 先排除失败原因，再让管理员[重新预览并检查](../admin/users.md#部署失败或中断)。独立基础设施剧本不共享用户工具的文件锁，避免并发执行。
-{: .pg-warn }
-
 ### 为什么有时要处理多名用户
 
 - 新用户需要创建身份和配额。只修改某台机器的 Slurm 提交权限时，身份和 SSH 通常无需重新同步。计算全局组成员和 Slurm 策略时仍需完整名单。
 - 首次部署、调整受管组定义或指定 `--full` 会扩大范围。已有延后和中断记录也可能把之前的任务带入计划。全量用户校准不会重装门户或发布配额采集器。
 - 恢复离线节点时，`ssh_key_source_users` 单列需要读取现有公钥的用户，`ssh_users` 只处理本机授权，`ood_remote_users` 管理控制节点上的 Remote Files 和停用登录。缺少需要的公钥时停止，避免为补同步重新生成密钥。旧版重试记录没有区分这些范围，首次重试仍可能检查控制节点。
-- `--defer` 持续延后指定计算节点的本地任务，`--full` 也不会解除。恢复时用 `--resume`，或在网页取消勾选，详见[离线节点的延后与恢复](../admin/users.md#离线节点的延后与恢复)。
+- `--defer` 持续延后指定计算节点的本地任务，`--full` 也不会解除。恢复时用 `--resume`，或在网页取消勾选，详见[离线节点的延后与恢复](../admin/index.md#离线节点的延后与恢复)。
 
 ### 账户到期检查
 
@@ -62,17 +62,10 @@ nav_order: 2
 2. 先在控制节点移除 OOD 登录，将关联的 `MaxSubmitJobs` 设为 0 并读回，再限定用户名和 `PENDING` 状态取消排队作业。保留关联，让已运行的作业结束。
 3. 处理计算节点的身份和访问。续期后先同步授权，成功后才解除提交限制。管理员还需按需[重新设置 OOD 密码](../admin/commands.md#修改-ood-密码)。
 
-集群把用户关联的 `MaxSubmitJobs` 留给到期机制。其他策略如果写入该字段，非预期数值会让任务停止，同样的 0 值则无法区分来源。遇到异常时，由超级管理员检查以下记录。
+用户关联的 `MaxSubmitJobs` 由到期回收和恢复流程管理。
 
-```bash
-systemctl status epic-user-expire.timer
-sudo journalctl -u epic-user-expire.service -n 50
-sudo epic-user expire --check
-sacctmgr -nP show assoc WOPLimits format=User,Account,Partition,MaxSubmitJobs
-```
+<a id="收敛顺序"></a>
 
-## 收敛顺序
+## 整站部署顺序
 
-`playbooks/site.yml` 处理已具备基础运行环境的集群。先同步身份，再分发 SSH 公钥。配置记账服务并建立 Account、QoS 和 Association 后，才能发布管理员权限和 Slurm 提交限制。Grafana 先于监控，随后发布 OOD 和磁盘配额。完整顺序与执行示例见[实验室部署操作](../other/01-lab-deployment.md)。
-
-新增机器先走[接入清单](07-add-node-checklist.md)。修改 OOD 地址或 HTTPS 端口时，在 `inventory/group_vars/all/ood.yml` 核对 `ood_server_address` 和 `ood_https_port`，通过角色更新，避免手工修改 Apache 的 `ports.conf` 或生成的 `ood-portal.conf`。
+[整站部署](06-superadmin.md#完整站点收敛)使用 `playbooks/site.yml`。新增机器时单独运行[主机名映射和管理登录剧本](07-add-node-checklist.md#controller-shell)。

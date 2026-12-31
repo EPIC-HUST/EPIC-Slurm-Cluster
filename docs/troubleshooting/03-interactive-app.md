@@ -1,13 +1,14 @@
 ---
 layout: default
 title: Interactive App 无法连接
-parent: 故障排查
+parent: 运行实验时出错
+grand_parent: 一般用户
 nav_order: 3
 ---
 
 # Interactive App 无法连接
 
-先回到 OOD 的 **My Interactive Sessions**，在会话卡片上记下应用名、作业号、目标节点和当前状态。浏览器连不上应用时，后台作业可能还在运行，先确认状态再重开。
+在 OOD 的 **My Interactive Sessions** 打开对应会话。
 
 ## 看会话停在哪一步
 
@@ -16,9 +17,6 @@ nav_order: 3
 - **已经运行，但没有连接按钮**，打开会话目录查看启动日志。若报工作目录不存在，请改用目标计算节点上已有且可访问的目录。整个会话目录打不开时，记录路径，转到 [OOD 会话目录不可用](08-ood-session-storage.md)。
 - **有按钮但连接失败**，从当前卡片重新打开，避免使用旧会话链接。若日志显示服务已监听且作业仍在运行，请把时间、应用名、节点和浏览器错误状态码交给管理员排查代理连接。
 - **会话已结束**，查看[作业退出状态](02-job-failed.md)和会话日志。已退出的服务无法从原卡片重新连接。
-
-请勿转发完整会话链接、令牌、密码或连接配置。
-{: .pg-note }
 
 ## 只有一款应用在某台节点启动失败
 
@@ -31,4 +29,4 @@ nav_order: 3
 | Shell（TTYD） | `command -v ttyd`，常用位置为 `/usr/bin/ttyd` |
 | TensorBoard | `PATH="/opt/tensorboard/bin:$PATH" command -v tensorboard` |
 
-若日志明确显示缺少运行时，按[手工软件准备](../other/02-manual-software-bootstrap.md)补齐对应应用。用相同节点、相同应用新开一个短会话，确认能进入界面并正常退出。单个应用故障无需下线整个节点。
+安装缺失的[运行程序](../developer/08-compute-node-environment.md#7-ood-interactive-apps-运行时)后，重新启动该应用，点连接按钮进入会话。

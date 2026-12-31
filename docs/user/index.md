@@ -1,16 +1,26 @@
 ---
 layout: default
-title: 用户指南
-nav_order: 4
+title: 一般用户
+nav_order: 2
 has_children: true
 has_toc: false
 ---
 
 <a id="用户文档"></a>
 
-# 用户指南
+<a id="用户指南"></a>
 
-第一次用集群，可以先[跑一个短实验](start.md)。已经登录了？打开 [OOD 首页](dashboard.md)，看看你能用哪些主机、还有多少存储空间。
+# 一般用户
+
+刚拿到账号？打开 [Open OnDemand（OOD）](https://epic-cluster-controller-01:8443/)，用集群用户名和 OOD 独立密码登录。到 [Node Status](dashboard.md) 找 **Access** 带 **Slurm** 的主机，记下完整主机名。只用浏览器就能完成下面三个实验。
+
+## 选一个实验试跑
+
+| 现在想做什么 | 跟着做 | 完成后能看到什么 |
+| --- | --- | --- |
+| 第一次登录，试试 Python | [在 JupyterLab 运行代码](01-quick-start.md) | 笔记本输出 `55` |
+| 提交后关掉网页，再来取结果 | [第一个批处理作业](first-batch.md) | 按作业号找到日志，读到 `Sum = 55` |
+| 本机有训练代码，想用集群 GPU | [从上传代码到下载训练结果](first-training.md) | 在计算节点准备环境，在本机打开本次训练的 `metrics.csv` |
 
 <a id="用户使用文档"></a>
 
@@ -25,7 +35,7 @@ has_toc: false
 
 ## 提交和跟踪
 
-先看[提交任务](02-jobs.md)比较各个入口，也可以直接选熟悉的工具。
+按[提交任务](02-jobs.md)选择入口。
 
 - [交互应用](interactive-apps.md)适合在浏览器里运行笔记本、调试代码和看曲线。
 - [Job Composer](job-composer.md)可以从模板提交训练或并行试验几组参数。
@@ -36,4 +46,4 @@ has_toc: false
 
 ## 常见故障查询
 
-[作业排队](../troubleshooting/01-job-pending.md) · [运行失败](../troubleshooting/02-job-failed.md) · [会话连不上](../troubleshooting/03-interactive-app.md) · [看不到 GPU](../troubleshooting/04-gpu-visibility.md) · [磁盘空间不足](../troubleshooting/05-disk-space.md)
+[按现象查找解决方法](problems.md)

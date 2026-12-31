@@ -1,13 +1,13 @@
 ---
 layout: default
 title: 作业管理与日志
-parent: 用户指南
-nav_order: 7
+parent: 一般用户
+nav_order: 8
 ---
 
 # 作业管理与日志
 
-找作业时先用 **Job ID**。同一份脚本可以提交多次，名称可能一样，作业号能把每次运行区分开。下面以 `12345` 为例，运行命令前请换成你的作业号。
+用提交时返回的作业号查找记录，以下以 `12345` 为例。
 
 <a id="status"></a>
 
@@ -59,15 +59,35 @@ tail -n 40 parameter-sweep-12345-2.err
 如果日志在计算节点的 `/home` 或 `/workspace`，请用该节点的 [Shell](interactive-apps.md) 或已授权的 [SSH](06-ssh-connect.md) 查看。路径相同的控制节点主目录里没有这份日志。
 {: .pg-note }
 
+## 把结果下载到本机
+
+`.out` 和 `.err` 是运行日志。模型与指标的位置由程序决定。先看日志打印的保存路径，遇到相对路径时要考虑程序启动前执行过的 `cd`。
+
+- 按[第一次 GPU 训练](first-training.md#download)提交的作业，在控制节点从 `results/作业号/metrics.csv` 取回这次的结果。
+- 使用 Project Manager 时，在项目的 **Open in files app** 中打开本次输出目录，选中文件并点 **Download**。
+- 结果只在计算节点时，有 SSH 权限可用 [scp](06-ssh-connect.md#transfer)。只有 Slurm 权限时，在该节点的 [Shell](interactive-apps.md) 中把小结果复制到自己的 OOD 共享目录，再从控制节点取回。大文件请先确认可用的传输方式。
+
+例如，下面两段分开执行。把 `12345` 和源文件换成实际作业号与路径。**在计算节点的 Shell 中**复制小结果。
+
+```bash
+shared="/srv/epic/ood/users/$USER/ondemand/data/sys"
+cp "$HOME/epic-fit/metrics.csv" "$shared/metrics-12345.csv"
+```
+
+**在控制节点终端中**取回文件。然后打开 OOD 的 **Files**，在个人主目录选中 `metrics-12345.csv`，点击 **Download**。
+
+```bash
+shared="/srv/epic/ood/users/$USER/ondemand/data/sys"
+cp "$shared/metrics-12345.csv" "$HOME/metrics-12345.csv"
+```
+
 <a id="cancel"></a>
 
 ## 取消或重新提交
 
-1. 核对作业号，先保存笔记本、模型或其他需要保留的结果。
-2. 在 **Active Jobs** 取消对应作业，或在控制节点执行 `scancel 12345`。
-3. 用 `squeue -u "$USER"` 确认该作业号已消失，再用 `sacct` 确认最终状态。重跑时，先保存修改过的脚本，给输出留一个新位置，再提交并记录新作业号。
+在 **Active Jobs** 取消作业，或在控制节点执行 `scancel 12345`。刷新列表，确认该作业已退出队列。
+
+重新提交时保存修改后的脚本，点 **Submit**。每次提交都会生成新的作业号。
 
 **数组任务请核对下标。** `scancel 12345_2` 只取消下标 2，`scancel 12345` 会取消这个数组中所有仍在排队或运行的子任务。
 {: .pg-warn }
-
-如果作业[启动后就失败](../troubleshooting/02-job-failed.md)或[瞬间显示完成](../troubleshooting/17-job-finishes-immediately.md)，请保留作业号、分区、退出码和脱敏后的首条错误，再联系管理员。

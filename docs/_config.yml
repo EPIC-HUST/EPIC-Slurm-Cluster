@@ -7,6 +7,7 @@ baseurl: /EPIC-Slurm-Cluster
 remote_theme: just-the-docs/just-the-docs@v0.12.0
 plugins:
   - jekyll-remote-theme
+  - jekyll-redirect-from
 
 color_scheme: light
 search_enabled: true

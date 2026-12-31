@@ -1,8 +1,8 @@
 ---
 layout: default
 title: 交互应用
-parent: 用户指南
-nav_order: 3
+parent: 一般用户
+nav_order: 4
 ---
 
 # 交互应用
@@ -20,9 +20,9 @@ nav_order: 3
 
 菜单里的 **Script** 会直接运行已有的 Bash 文件，操作见[从表单提交脚本](scripts.md#script)。
 
-## 启动一次调试会话
+## 启动 Shell 会话
 
-假设要在项目所在的节点上检查 Python 环境。打开 **Shell**，按顺序填写表单。
+打开 **Interactive Apps → Shell**。
 
 1. 在 **Target host** 里选项目所在的主机。列表只显示授予你 Slurm 权限的主机。在 **Account** 中选实验所属的记账账户。
 2. 只查环境可以把 **CPU cores** 设为 `1`、**Memory (GB)** 设为 `2`。将 **GPU resource** 改为 **No GPU**。若要调试 CUDA，先[选择合适的 GPU](04-shared-resources.md)。
@@ -30,21 +30,11 @@ nav_order: 3
 4. 在 **Working directory on the target host** 填计算节点上已存在的绝对路径。先试默认主目录即可。**Additional sbatch arguments** 留空，提交表单。
 5. 到 **My Interactive Sessions** 找到作业号，等状态变成 **Running**，点击 **Connect**。
 
-在打开的 Shell 中运行以下命令，检查节点、当前目录、作业号和 Python 路径。
-
-```bash
-hostname
-pwd
-echo "$SLURM_JOB_ID"
-command -v python3
-```
-
-这里的 Shell 在计算节点上运行，计入作业时间。只想查队列或提交脚本，请直接打开[控制节点终端](07-cmd-access.md)。
-{: .pg-tip }
+出现计算节点的终端提示符后即可执行命令。
 
 ## 从调试切换到看曲线
 
-打开 **Tensorboard**，选训练写入日志的那台节点。在 **TensorBoard log directory on the target host** 里填写事件文件所在的目录，不要填某个 `.out` 文件。这个应用不提供 GPU 选项。连接后没有曲线时，检查训练程序是否已在该目录生成事件文件。
+打开 **Tensorboard**，选训练写入日志的那台节点。在 **TensorBoard log directory on the target host** 里填写事件文件所在的目录，不要填某个 `.out` 文件。这个应用不提供 GPU 选项。连接后即可查看训练曲线。
 
 ## 重新连接或结束
 

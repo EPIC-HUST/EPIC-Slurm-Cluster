@@ -1,19 +1,14 @@
 ---
 layout: default
 title: Slurm 命令输出截断与格式设置
-parent: 故障排查
+parent: 运行实验时出错
+grand_parent: 一般用户
 nav_order: 16
 ---
 
 # Slurm 命令输出截断与格式设置
 
-## 问题
-
-分区名末尾多了一个 `+`，或优先级里的数字比预期小了很多？先扩大列宽再判断。有的命令用 `+` 表示截断，`sprio` 的 TRES 列可能直接截掉尾部数字。例如，`cpu=1562,gres/gpu=1250` 放在 20 个字符的列里，只能看到 `cpu=1562,gres/gpu=12`。
-
-## 方法
-
-只查一份作业时，直接指定列和宽度即可，无需修改系统配置。以下用 `1259` 代表要查的作业号。作业还在排队时，用 `sprio` 看优先级。要核实申请量和实际分配量，用 `sacct` 看 `ReqTRES` 和 `AllocTRES`。
+分区名或资源字段末尾显示 `+` 时，指定更大的列宽。以下示例查询作业 `1259`。
 
 ```bash
 sprio -j 1259 -o '%i | %r | %T'
@@ -47,10 +42,7 @@ sacct -j 1259 --format=JobID%24,ReqTRES%100,AllocTRES%100
 
 ```bash
 source /etc/profile.d/slurm-output.sh
-type sacctmgr
 squeue
-sinfo
-sacctmgr show tres
 ```
 
 若非登录交互式 Bash 没有加载系统脚本，可以在个人 `~/.bashrc` 中加入这一行。
@@ -67,19 +59,6 @@ sprio -j 1259 -o '%.10i %32r %.12a %.12f %t'
 ```
 
 第二条用小写字段查看归一化的优先级分量。默认格式固定了字段集合，切换到归一化视图时请显式选择相应字段。
-
-**排除本地显示设置的影响**时，用 `command` 绕过函数。四个格式环境变量会被子进程继承，使用 `env -u` 可以只对本次查询移除对应变量。
-
-```bash
-command sacctmgr show tres
-command sshare -l
-env -u SPRIO_FORMAT sprio -l
-env -u SQUEUE_FORMAT squeue -l
-env -u SINFO_FORMAT sinfo -N -l
-env -u SACCT_FORMAT sacct -j 1259
-```
-
-若扩大列宽后数值仍有差异，请把作业号、原始命令和两种输出交给管理员，说明比较的是优先级分量、申请量还是实际分配量。
 
 ### 官方参数说明
 

@@ -1,8 +1,8 @@
 ---
 layout: default
 title: 提交已有脚本
-parent: 用户指南
-nav_order: 6
+parent: 一般用户
+nav_order: 7
 ---
 
 # 提交已有脚本
@@ -13,9 +13,7 @@ nav_order: 6
 
 ## 在控制节点用 sbatch 提交
 
-把 `train.slurm` 上传到控制节点主目录。先看脚本开头的 `#SBATCH`，核对分区、核数、GPU、时限和输出路径。任务要读的程序、环境和数据必须在目标节点上可用。Slurm 会传递提交脚本，旁边的文件不会自动跟过去。
-
-例如，假设脚本会用绝对路径访问数据，想把小日志留在控制节点能读到的目录，在[控制节点终端](07-cmd-access.md)运行下面的命令。把示例分区替换为自己的授权分区。
+在[控制节点终端](07-cmd-access.md)提交 `~/train.slurm`，把分区名换成实际主机名。
 
 ```bash
 work="/srv/epic/ood/users/$USER/ondemand/data/sys/batch-logs"
@@ -66,11 +64,11 @@ printf 'Job %s, case %s on %s\n' "$job" "$index" "$host" > "case-$job-$index.txt
 
 ## 用 srun 临时打开计算节点终端
 
-在控制节点上运行以下命令，先换成你有权限的分区。作业需要排队。拿到提示符后，执行 `hostname` 和 `echo "$SLURM_JOB_ID"` 确认节点和作业号。
+将分区名换成目标主机名。在控制节点运行下列命令，资源分配后会出现计算节点的 Bash 提示符。
 
 ```bash
 srun --partition=epic-cluster-compute-rtx4070-01 \
   --cpus-per-task=1 --time=00:10:00 --pty bash
 ```
 
-这个示例不申请显卡。需要调试 CUDA 时，在 `--pty bash` 前加 `--gres=shard:1` 或 `--gres=gpu:1`，二选一。完成后输入 `exit` 退出本次分配，回到控制节点用 `squeue -u "$USER"` 确认释放。
+需要 GPU 时，在 `--pty bash` 前加 `--gres=shard:1` 或 `--gres=gpu:1`。输入 `exit` 结束作业并返回控制节点。

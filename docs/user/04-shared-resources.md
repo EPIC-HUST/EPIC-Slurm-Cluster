@@ -1,15 +1,13 @@
 ---
 layout: default
 title: GPU 共享与 CPU 分配
-parent: 用户指南
-nav_order: 9
+parent: 一般用户
+nav_order: 10
 ---
 
 # GPU 共享与 CPU 分配
 
 <img class="peppa-float" src="{{ '/assets/img/peppa-developer.png' | relative_url }}" alt="乔治">
-
-只想跑几步，看看模型能不能正常推理？可以先申请一份 **Shared GPU** 和 1–2 个 CPU 核。要跑一整晚的训练，或是比较两版代码的速度，建议申请完整 GPU。程序只用 CPU 时，记得选 **No GPU**。
 
 <a id="什么时候使用"></a>
 
@@ -50,9 +48,7 @@ Slurm 把一张物理 GPU 分成若干个调度份额，每份叫一个 **shard*
 
 ### 在 Slurm 脚本中申请
 
-下面这个短作业申请一份 A100 和两个 CPU 核，只打印作业信息，最多运行五分钟。你只需要目标节点的 Slurm 提交权限，全程无需 SSH 直连计算节点。
-
-把下面的脚本保存为 `gpu-check.sh`，用 OOD 文件管理器上传到控制节点的个人主目录（`$HOME`）。也可以直接在[控制节点终端](07-cmd-access.md)里用编辑器创建 `~/gpu-check.sh`。
+把以下脚本保存为控制节点上的 `~/gpu-check.sh`，本例申请 2 核和 1 份 A100。
 
 ```bash
 #!/usr/bin/env bash
@@ -62,14 +58,13 @@ Slurm 把一张物理 GPU 分成若干个调度份额，每份叫一个 **shard*
 #SBATCH --time=00:05:00
 #SBATCH --output=gpu-check-%j.out
 
-echo "Job $SLURM_JOB_ID on $(hostname)"
 echo "CPU cores per task: $SLURM_CPUS_PER_TASK"
 nvidia-smi -L
 ```
 
 要换成完整 GPU，把 `#SBATCH --gres=shard:1` 改为 `#SBATCH --gres=gpu:1`。同一个作业只能选一种。要在 RTX 4070 上试跑，请把分区改成已获授权的节点名，例如 `epic-cluster-compute-rtx4070-01`。
 
-控制节点和计算节点各有自己的 `/home`。Slurm 会把提交的脚本送到计算节点执行，但不会自动把日志带回控制节点。所以这次在个人的 [OOD 共享目录](05-storage.md#ood-files)下建一个小目录，用 `--chdir` 指定它作为作业的工作目录。请在控制节点终端运行以下命令。
+在[控制节点终端](07-cmd-access.md)提交，日志写入 OOD 共享目录。
 
 ```bash
 work="/srv/epic/ood/users/$USER/ondemand/data/sys/gpu-check"
@@ -86,9 +81,7 @@ cat "/srv/epic/ood/users/$USER/ondemand/data/sys/gpu-check/gpu-check-$job.out"
 sacct -j "$job" --format=JobID,State,Elapsed,AllocTRES%80
 ```
 
-日志会显示运行节点、每个任务的 CPU 核数和作业内可见的 GPU。即使只申请一份 shard，`nvidia-smi -L` 也会列出物理卡。要分清共享还是独占，请看作业记录的 `AllocTRES`，核对分到的是 `gres/shard` 还是 `gres/gpu`。
-
-接着用实际程序跑一小批数据，看看显存峰值、耗时和吞吐量。遇到显存不足时，可以先减小批量（batch size）。如果每次测速的结果相差很大，或程序需要大量显存，改用完整 GPU 再测一次。
+日志应列出 CPU 核数和物理卡。`AllocTRES` 里的 `gres/shard` 表示共享份额，`gres/gpu` 表示整卡。
 
 ## CPU 分配
 
@@ -103,11 +96,4 @@ OOD 表单没有 CPU 超分开关，按程序实际能用上的并行度填写 *
 旧脚本请删除 `#SBATCH --oversubscribe`。当前控制器上，默认的作业属性 `OverSubscribe=OK` 仍受分区策略约束。用 `scontrol update` 把作业改成 `OverSubscribe=NO` 会额外要求整个节点空闲，可能让你等得更久。修改脚本只影响下一次提交。
 {: .pg-warn }
 
-## 遇到问题时
-
-| 现象 | 先检查什么 |
-| --- | --- |
-| **Target host** 里找不到目标节点 | 表单只列出已获 Slurm 授权的节点。请管理员核对该节点的提交权限。 |
-| 表单提示 `Set GPU resources with the GPU resource field.` | 删除附加参数里的 GPU 选项，回到表单重新选择 GPU。 |
-| 作业一直处于 `PENDING` | 用 `squeue -u "$USER"` 查看等待原因。即使有空闲 GPU，也可能还缺 CPU 核。详见[排队与优先级](03-queue.md)。 |
-| 作业里看不到 GPU | 核对是否选了 **No GPU**，再检查 `AllocTRES`。请在计算作业里运行 `nvidia-smi -L`，控制节点终端看不到作业分到的卡。 |
+[GPU 分配与可见性排查](../troubleshooting/04-gpu-visibility.md)

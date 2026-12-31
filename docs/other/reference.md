@@ -1,13 +1,14 @@
 ---
 layout: default
 title: 术语与命令速查
-parent: 附录
+parent: 安装与维护参考
+grand_parent: 超级管理员
 nav_order: 1
 ---
 
 # 术语与命令速查
 
-看到作业号就能开始查。下面的命令在 [OOD 的控制节点终端](../user/07-cmd-access.md)运行。请用自己的作业号替换 `12345`，用目标主机的完整分区名替换示例里的节点名。
+以下命令在[控制节点终端](../user/07-cmd-access.md)运行，示例作业号为 `12345`。
 
 ## 查作业
 
@@ -18,7 +19,7 @@ nav_order: 1
 | 已经结束的作业跑了多久 | `sacct -j 12345 --format=JobID,State,ExitCode,Elapsed,NodeList` | 比较作业和各步骤的状态、退出码和耗时。 |
 | 目标节点能接收作业吗 | `sinfo -p epic-cluster-compute-rtx4070-01 -N -l` | 看节点状态，`DRAIN` 或 `DOWN` 时请查看[节点故障](../troubleshooting/12-node-state.md)。 |
 
-想结束作业时先核对 ID，在 **Active Jobs** 中找到对应行再取消。`scancel 12345` 也会直接取消指定作业，未保存的计算进度可能丢失。详见[作业和日志](../user/job-status.md)。
+取消作业可执行 `scancel 12345`，然后在 **Active Jobs** 确认作业已退出队列。
 
 ## 认清门户上的几个名字
 

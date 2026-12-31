@@ -1,26 +1,18 @@
 ---
 layout: default
 title: GPU 不可见或数量不对
-parent: 故障排查
+parent: 运行实验时出错
+grand_parent: 一般用户
 nav_order: 4
 ---
 
 # GPU 不可见或数量不对
 
-先确认命令运行在哪里。控制节点终端用来提交作业。A100 的普通 SSH 和 VS Code Remote 登录会话也受[设备访问策略](../developer/09-a100-node-baseline.md#ssh-登录会话与-gpu)限制。请在已申请 GPU 的计算作业或交互会话里执行以下命令。
-
-```bash
-hostname
-echo "Job: ${SLURM_JOB_ID:-unset}"
-echo "CUDA_VISIBLE_DEVICES: ${CUDA_VISIBLE_DEVICES:-unset}"
-nvidia-smi -L
-```
-
-如果没有作业号，先从 OOD 申请 GPU，或运行[五分钟测试脚本](../user/04-shared-resources.md#在-slurm-脚本中申请)。测试只需 Slurm 提交权限。
+在作业终端执行 `nvidia-smi -L` 查看可见设备。
 
 ## 对照 Slurm 实际分配
 
-在控制节点用实际作业号替换 `12345`。作业仍在运行时也可以用 `scontrol show job 12345` 查详情。
+在控制节点用实际作业号查询 `AllocTRES`。
 
 ```bash
 sacct -j 12345 --format=JobID,State,ReqTRES%100,AllocTRES%100
@@ -33,4 +25,12 @@ sacct -j 12345 --format=JobID,State,ReqTRES%100,AllocTRES%100
 | 作业能列出卡，程序仍报告没有 CUDA 设备 | 检查实际运行的 Python 环境、框架是否支持 GPU，以及脚本是否覆盖了 `CUDA_VISIBLE_DEVICES`。 |
 | 已分配 GPU，作业内仍看不到卡或报驱动错误 | 保留作业号、节点、分配记录和原始报错，交给管理员。跨多个作业复现时请超级管理员核对驱动、设备登记和作业隔离。 |
 
-请不要自行改设备权限。超级管理员可按 [A100 节点基线](../developer/09-a100-node-baseline.md)分别验证登录会话、Slurm 作业和维护会话的可见范围。
+### PyTorch 无法使用 GPU
+
+在运行训练的 Python 环境执行以下命令。
+
+```bash
+python -c 'import sys, torch; print(sys.executable, torch.version.cuda, torch.cuda.is_available())'
+```
+
+先对照解释器路径。CUDA 版本显示 `None` 时，需要检查安装的 PyTorch 是否为 CUDA 版本。已有 CUDA 版本但最后显示 `False` 时，结合上面的分配记录、`nvidia-smi` 输出和程序报错继续查。

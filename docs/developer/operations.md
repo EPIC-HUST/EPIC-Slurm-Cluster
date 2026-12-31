@@ -1,29 +1,24 @@
 ---
 layout: default
-title: 系统运维
-nav_order: 6
+title: 超级管理员
+nav_order: 4
 has_children: true
 has_toc: false
 ---
 
-# 系统运维
+<a id="系统运维"></a>
 
-从空机接手部署时，先看[部署指南](../other/03-development-records.md)。下列检查适用于已经建好的集群。
+# 超级管理员
 
-如果只需给同学开通账号或调整作业，请先看[管理员指南](../admin/index.md)。这里的步骤供维护控制节点、计算节点和部署仓库的超级管理员使用。
+<a id="今天要做什么"></a>
 
-## 今天要做什么？
-
-| 任务 | 从哪里开始 |
+| 要做的事 | 操作入口 |
 | --- | --- |
-| 给现有集群加一台服务器 | 从[新增计算节点教程](07-add-node-checklist.md)开始。按顺序确认每一步的完成条件，将本机参数和验收结果记入对应的[节点维护页](12-node-maintenance.md)。 |
-| 接手一台机器、准备升级或重启 | 先看[各节点维护状态](12-node-maintenance.md)，确认这台机器的软件来源、手工配置和待验证事项。 |
-| 排查服务异常、检查空间，或安排停机 | [服务巡检与节点维护](05-operations.md)列出每条命令在哪台机器执行，以及何时可以恢复接单。 |
-| 升级站点、任免管理员或发布 OOD 首页 | [超级管理员操作](06-superadmin.md)说明剧本顺序、权限和凭据。 |
-| 节点换址、主机名指向回环或旧地址 | 按[内网主机名维护](11-network-address-plan.md#cluster-hosts)先更新控制节点，再同步计算节点，逐机验证解析。 |
-| 把旧用户清单迁入控制节点 | 按[用户清单迁移](registry.md)判断现有格式。已有清单时不要重复初始化。 |
-| 维护 A100 的本地盘、GPU 隔离或 Docker | 用 [A100 节点基线](09-a100-node-baseline.md)核对现场。 |
-| 区分网页会话目录和计划中的数据盘 | 查[共享存储](10-shared-storage.md)。当前 OOD 依赖自己的 NFS 导出。 |
-
-**先确定受影响的范围。** 一个人、一个分区和整个集群的故障，排查起点不同。请留下时间、主机、用户和作业号，按[故障排查](../troubleshooting/index.md)收集证据，再决定是否需要变更。
-{: .pg-tip }
+| 查作业在哪运行 | [从作业号找节点](cluster-basics.md) |
+| 维护服务器 | [节点记录](12-node-maintenance.md) · [暂停、重启、恢复](05-operations.md#maintenance) |
+| 增加服务器 | [分配地址](11-network-address-plan.md#分配规则) · [新增计算节点](07-add-node-checklist.md) · [安装环境](08-compute-node-environment.md) |
+| 更新服务 | [修改配置](index.md) · [发布变更](../other/01-lab-deployment.md) |
+| 管理权限 | [任免管理员](06-superadmin.md) · [迁移清单](registry.md) |
+| 管理数据 | [共享目录](10-shared-storage.md) · [备份与恢复](backup-recovery.md) |
+| 新建集群 | [部署指南](../other/03-development-records.md) · [安装参考](../other/index.md) |
+| 处理故障 | [按现象定位](../troubleshooting/index.md) |
