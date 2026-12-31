@@ -1,0 +1,24 @@
+---
+# Use one remote call for the whole registry, including during --check.
+- name: Prepare local workspaces for active identities and project groups
+  epic_workspace:
+    users: >-
+      {{ active | map(attribute='name') | zip(active | map(attribute='uid'),
+         active | map(attribute='gid')) | list }}
+    groups: "{{ access_groups }}"
+  vars:
+    active: "{{ identity_users | rejectattr('disabled') | list }}"
+  register: workspace_result
+
+- name: Show the workspace change count
+  ansible.builtin.debug:
+    msg: "{{ workspace_result.summary }}"
+
+- name: Make workspace cache settings available to login and batch shells
+  ansible.builtin.copy:
+    src: epic-workspace.sh
+    dest: /etc/profile.d/epic-workspace.sh
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /bin/sh -n %s

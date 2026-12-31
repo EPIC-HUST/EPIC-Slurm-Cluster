@@ -10,3 +10,6 @@
     - ../vars/users.yml  # Authoritative identity and access manifest.
   roles:
     - identity  # Preflight, change plan, and convergence phases.
+    - role: workspace
+      when: workspace_enabled | default(false) | bool
+      tags: [workspace]
