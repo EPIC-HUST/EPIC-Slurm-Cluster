@@ -82,15 +82,17 @@ class RegistryTests(unittest.TestCase):
         ]
         groups = [dict(name="EPIC-RL", gid=20000), dict(name="CGCL", gid=20001)]
         source = dict(cluster_users=people, access_groups=groups)
-        parts = [
-            dict(name=self.a, host=self.a, allowed_accounts=["epic-rl"],
-                 allowed_users=["bob"], denied_users=["bob"]),
-            dict(name=self.b, host=self.b, allowed_accounts=[], allowed_users=[], denied_users=[]),
-            dict(name=self.c, host=self.c, allowed_accounts=[],
-                 allowed_users=["alice"], denied_users=[]),
-        ]
+        # Migration needs the complete inventory, including newly added nodes.
+        parts = {
+            host: dict(name=name, host=host, allowed_accounts=[], allowed_users=[], denied_users=[])
+            for host, name in self.policy.partitions.items()
+        }
+        parts[self.a].update(allowed_accounts=["epic-rl"], allowed_users=["bob"], denied_users=["bob"])
+        parts[self.c].update(allowed_users=["alice"])
         (self.root / "users.yml").write_text(yaml.safe_dump(source))
-        (self.root / "slurm_partitions.yml").write_text(yaml.safe_dump(dict(slurm_partitions=parts)))
+        (self.root / "slurm_partitions.yml").write_text(
+            yaml.safe_dump(dict(slurm_partitions=list(parts.values())))
+        )
         with patch.dict("os.environ", {"SUDO_USER": "administrator"}):
             self.cli("init", str(self.root), "--adopt")
 
@@ -500,10 +502,17 @@ class RegistryTests(unittest.TestCase):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 ui.deployment_command(dict(body, **extra), self.policy)
 
+    def web_access(self):
+        """Submit one selection per node, even for nodes without a grant."""
+        access = {host: [] for host in self.policy.compute}
+        access[self.a] = ["ssh"]
+        access[self.b] = ["slurm"]
+        return access
+
     def test_web_edits_pin_the_revision_inside_the_lock(self):
         """A competing edit must not be overwritten even after the web preflight."""
         data = cli.read_yaml(self.root / "registry.yml")
-        access = {self.a: ["ssh"], self.b: ["slurm"], self.c: []}
+        access = self.web_access()
         body = dict(action="add", name="visitor", uid=10999, account="epic-rl",
                     groups=["EPIC-RL", "CGCL"], validity=90, access=access, revision=1)
         self.cli(*ui.command(body, self.policy, data, actor="operator"))
@@ -541,7 +550,7 @@ class RegistryTests(unittest.TestCase):
         for target in (operator, superadmin):
             data = cli.read_yaml(self.root / "registry.yml")
             body = dict(action="edit", name=target, revision=data["revision"], account="cgcl",
-                        groups=["CGCL"], access={self.a: ["ssh"], self.b: ["slurm"], self.c: []})
+                        groups=["CGCL"], access=self.web_access())
             with self.assertRaises(ValueError):
                 ui.command(body, self.policy, data, actor=operator)
             for change in (dict(body, role="user"), dict(body, groups=["epic-superadmins"]),

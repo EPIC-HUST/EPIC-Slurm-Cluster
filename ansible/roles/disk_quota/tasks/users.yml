@@ -1,23 +1,7 @@
 ---
-- name: Verify quota accounting is enabled for each managed filesystem
-  ansible.builtin.command:
-    argv:
-      - quotaon
-      - -p
-      - "{{ item.filesystem }}"
-  register: disk_quota_status
-  check_mode: false
-  environment:
-    LC_ALL: C
-  changed_when: false
-  failed_when: >-
-    disk_quota_status.stdout_lines
-    | select('match', '^user quota on .* is on$')
-    | list
-    | length == 0
-  loop: "{{ disk_quotas }}"
-  loop_control:
-    label: "{{ item.filesystem }}"
+- name: Check all quota prerequisites before writing any limits
+  ansible.builtin.import_tasks: preflight.yml
+  tags: [quota_preflight]
 
 - name: Set quota grace periods
   ansible.builtin.command:

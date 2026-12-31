@@ -29,14 +29,14 @@
     - not ansible_check_mode
     - inventory_hostname in groups['controllers']
 
-- name: Wait for every compute node to register its current daemon data
+- name: Wait for selected compute nodes to register their current daemon data
   ansible.builtin.command:
     argv:
       - /usr/bin/scontrol
       - show
       - node
       - "{{ item }}"
-  loop: "{{ groups['compute_nodes'] | sort }}"
+  loop: "{{ slurm_verify_nodes }}"
   loop_control:
     label: "{{ item }}"
   register: slurm_registered_nodes
@@ -70,14 +70,14 @@
     - not ansible_check_mode
     - inventory_hostname in groups['controllers']
 
-- name: Read every host-specific partition
+- name: Read the partitions of selected compute nodes
   ansible.builtin.command:
     argv:
       - /usr/bin/scontrol
       - show
       - partition
       - "{{ item }}"
-  loop: "{{ groups['compute_nodes'] | sort }}"
+  loop: "{{ slurm_verify_nodes }}"
   loop_control:
     label: "{{ item }}"
   register: slurm_registered_partitions

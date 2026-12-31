@@ -1,0 +1,60 @@
+---
+- name: Identify the filesystem containing each quota path
+  ansible.builtin.command:
+    argv: [findmnt, -nro, "TARGET,MAJ:MIN", --target, "{{ item.filesystem }}"]
+  register: disk_quota_mounts
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  loop: "{{ disk_quotas }}"
+  loop_control:
+    label: "{{ item.filesystem }}"
+
+- name: Require the actual mount point, not a directory on another filesystem
+  ansible.builtin.assert:
+    that:
+      - item.rc == 0
+      - item.stdout.split() | length == 2
+      - item.stdout.split()[0] == item.item.filesystem
+    fail_msg: >-
+      {{ item.item.filesystem }} 必须是实际挂载点。
+      findmnt 查到 {{ item.stdout or item.stderr or '路径不存在或未挂载' }}。
+      请核对挂载和 host_vars 中的 filesystem，不能给同一文件系统的子目录分别设置用户配额。
+  loop: "{{ disk_quota_mounts.results }}"
+  loop_control:
+    label: "{{ item.item.filesystem }}"
+
+- name: Reject multiple quota policies on the same device, including bind mounts
+  ansible.builtin.assert:
+    that:
+      - devices | unique | length == disk_quotas | length
+    fail_msg: "多个挂载点共用同一文件系统，每个文件系统只能声明一份配额。{{ mounts }}"
+  vars:
+    mounts: "{{ disk_quota_mounts.results | map(attribute='stdout') | list }}"
+    devices: "{{ mounts | map('split') | map('last') | list }}"
+
+# quotaon -p may return 0 for an unknown mount and 1 for an enabled filesystem.
+- name: Query user quota status without enabling quotas
+  ansible.builtin.command:
+    argv: [quotaon, -pu, "{{ item.filesystem }}"]
+  environment:
+    LC_ALL: C
+  register: disk_quota_status
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  loop: "{{ disk_quotas }}"
+  loop_control:
+    label: "{{ item.filesystem }}"
+
+- name: Require active user quotas on every managed filesystem
+  ansible.builtin.assert:
+    that:
+      - item.stdout_lines | select('match', '^user quota on ' ~ (item.item.filesystem | regex_escape) ~ ' .*is on$') | list | length > 0
+    fail_msg: >-
+      {{ item.item.filesystem }} 已挂载，但未确认用户配额已开启。
+      请检查 quota 软件包、ext4 用户配额特性和 /etc/fstab 的 usrquota。
+      补配步骤见《新增计算节点》第 0 节。{{ item.stdout }} {{ item.stderr or item.msg }}
+  loop: "{{ disk_quota_status.results }}"
+  loop_control:
+    label: "{{ item.item.filesystem }}"

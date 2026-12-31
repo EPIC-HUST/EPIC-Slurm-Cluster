@@ -9,3 +9,6 @@
 
 - name: Activate and verify changed configuration
   ansible.builtin.import_tasks: verify.yml
+  vars:
+    # Keep the full topology in slurm.conf, but respect --limit for live checks.
+    slurm_verify_nodes: "{{ groups['compute_nodes'] | intersect(ansible_play_hosts_all) | sort }}"

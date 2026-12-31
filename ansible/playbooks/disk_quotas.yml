@@ -3,9 +3,17 @@
 # declare disk_quotas run the role, so future infrastructure hosts stay idle.
 - name: Maintain local filesystem quota policy
   hosts: controllers:compute_nodes
+  gather_facts: false
   become: true
   vars_files:
     - ../vars/users.yml
+  pre_tasks:
+    - name: Require a policy when explicitly requesting quota preflight
+      ansible.builtin.assert:
+        that: disk_quotas | default([]) | length > 0
+        fail_msg: "请在 inventory/host_vars/{{ inventory_hostname }}.yml 声明 disk_quotas。"
+      when: "'quota_preflight' in ansible_run_tags"
+      tags: [quota_preflight]
   roles:
     - role: disk_quota
       when: disk_quotas is defined
