@@ -1,7 +1,7 @@
 ---
 layout: default
 title: 监控与仪表盘
-parent: 部署指南
+parent: 首次部署集群
 grand_parent: 超级管理员
 nav_order: 5
 ---
@@ -25,13 +25,7 @@ nav_order: 5
 
 ### 每台主机安装 node_exporter
 
-从 [Prometheus 下载页](https://prometheus.io/download/#node_exporter)下载 `node_exporter` 的 Linux amd64 压缩包。将 `X.Y.Z` 换成下载的版本号，在下载目录执行。
-
-```bash
-tar -xzf node_exporter-X.Y.Z.linux-amd64.tar.gz
-sudo install node_exporter-X.Y.Z.linux-amd64/node_exporter /usr/local/bin/
-node_exporter --version
-```
+{% include deploy/node-exporter.md %}
 
 ### 控制节点安装 Prometheus
 
@@ -47,7 +41,17 @@ promtool --version
 
 ## 3. 在每台 GPU 节点准备两个采集程序
 
-在每台 GPU 节点上完成[计算节点环境安装第 3 至 5 节](../developer/08-compute-node-environment.md#3-docker-软件源)，安装 Docker、NVIDIA Container Toolkit 并拉取 DCGM 镜像。然后[安装 nvitop-exporter](../developer/08-compute-node-environment.md#nvitop)。
+**各计算节点**　以下“新机”指当前操作的 GPU 节点。
+
+{% include deploy/docker.md %}
+
+### 准备 DCGM Exporter 镜像
+
+在 [NVIDIA 镜像仓库](https://catalog.ngc.nvidia.com/orgs/nvidia/teams/k8s/containers/dcgm-exporter)选定适配驱动的版本，复制带版本号的完整镜像地址。所有 GPU 节点使用同一个版本。
+
+{% include deploy/dcgm.md %}
+
+{% include deploy/nvitop.md %}
 
 ## 4. 在控制节点安装并启动 Grafana
 
@@ -97,4 +101,4 @@ curl -fsS http://127.0.0.1:9090/-/ready
 | 2 分钟 | `open-ondemand`，以及 `slurm-jobs`、`slurm-nodes`、`slurm-partitions` |
 | 5 分钟 | `slurm-scheduler` |
 
-打开 Grafana 的集群仪表盘，确认有新数据。继续[配额与开放](bootstrap-acceptance.md#2-准备-a100-的工作目录和登录限制)。
+打开 Grafana 的集群仪表盘，确认有新数据。继续[配额、开放与验收](bootstrap-acceptance.md)。

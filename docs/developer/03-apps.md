@@ -33,6 +33,6 @@ nav_order: 3
 ## 发布与验证
 
 - **应用目录**在 `apps/`。要发布普通应用，核对 `ansible/inventory/group_vars/all/ood.yml` 中的 `ood_system_applications`。需要放到首页时，再查 `ood_dashboard_pinned_apps`。仓库里存在目录并不意味着已经发布。
-- **运行时**装在计算节点。使用约定的系统路径或 PATH，安装和验收见[计算节点环境](08-compute-node-environment.md)。需要在每台节点预检的程序还要核对 `ood_compute_runtime_executables`。
+- **运行时**装在计算节点。使用约定的系统路径或 PATH，安装和验收见[网页应用运行环境](07-add-node-checklist.md#7-ood-interactive-apps-运行时)。需要在每台节点预检的程序还要核对 `ood_compute_runtime_executables`。
 
 按[发布应用](../other/01-lab-deployment.md)更新 OOD。打开修改过的表单，选择主机和资源并提交。用 `scontrol show job 作业号` 查看 `Partition` 和 `ReqTRES`，两项应与选择一致。

@@ -1,7 +1,7 @@
 ---
 layout: default
 title: 控制节点网关与内网
-parent: 部署指南
+parent: 首次部署集群
 grand_parent: 超级管理员
 nav_order: 1
 ---
@@ -97,7 +97,7 @@ sudo nft list table ip epic_gateway
 | DHCP 默认网关（选项 3） | `192.168.77.251` |
 | DNS（选项 6） | `8.8.8.8`、`114.114.114.114` |
 | 临时地址池 | `192.168.77.200` 至 `192.168.77.229` |
-| 正式服务器保留地址 | 按[地址分配表](../developer/11-network-address-plan.md#地址分配)、实际租约和资产记录核对，排除已占用地址 |
+| 正式服务器保留地址 | 本例 A100 用 `.10`，两台 4070 用 `.100` 和 `.101`，填写前核对地址空闲 |
 
 计算节点使用 DHCP。将以下配置写入集群网口的 Netplan 文件，`eno1` 换成实际接口名。
 
@@ -129,13 +129,4 @@ ip -4 route show default
 curl -I https://download.docker.com/
 ```
 
-继续[部署 Ansible](bootstrap-ansible.md)。
-
-## 停用网关
-
-在控制节点执行下列命令，转发值应恢复为 `0`。
-
-```bash
-sudo systemctl disable --now epic-gateway.service
-sysctl net.ipv4.ip_forward
-```
+下一章：[Ansible 与首批用户](bootstrap-ansible.md)。

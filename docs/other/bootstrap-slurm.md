@@ -1,14 +1,14 @@
 ---
 layout: default
 title: Slurm 与记账服务
-parent: 部署指南
+parent: 首次部署集群
 grand_parent: 超级管理员
 nav_order: 3
 ---
 
 # Slurm 与记账服务
 
-首次部署时保持所有分区关闭。
+首次建集群时，清单只列入本次要上线的主机，所有节点都要能从控制节点连接。以下命令用 `-e slurm_partition_state=INACTIVE` 统一关闭全部分区。已有集群增加一台机器时，只在新机的主机配置里设置分区状态。
 
 <a id="1-安装同一版本的-slurm"></a>
 
@@ -16,21 +16,9 @@ nav_order: 3
 
 **所有节点**　给 `slurm` 用户和组分配全站统一的编号。示例使用 UID `980` 和 GID `981`，请换成本站可用的编号。
 
-```bash
-sudo groupadd --system --gid 981 slurm
-sudo useradd --system --uid 980 --gid slurm --home-dir /var/lib/slurm --shell /usr/sbin/nologin slurm
-id slurm
-```
+{% include deploy/slurm-account.md %}
 
-<a id="slurm-repo"></a>
-
-**Ubuntu 24.04**　添加 Ubuntu HPC 的 Slurm 25.11 软件源。Ubuntu 26.04 直接使用系统软件源，跳过这一步。
-
-```bash
-sudo apt update
-sudo apt install software-properties-common
-sudo add-apt-repository ppa:ubuntu-hpc/slurm-wlm-25.11
-```
+{% include deploy/slurm-repo.md %}
 
 **控制节点**　安装调度、记账和数据库服务。
 
@@ -45,24 +33,20 @@ slurmctld -V
 slurmdbd -V
 ```
 
-**计算节点**　安装 Slurm 执行端。
+**每台计算节点**　安装 Slurm 执行端。
 
-```bash
-sudo apt update
-sudo apt install munge slurm-client slurm-wlm-basic-plugins slurmd
-sudo install -d /etc/slurm /var/lib/slurm/slurmd
-sudo install -d -o slurm -g slurm /var/log/slurm
-slurmd -V
-```
+{% include deploy/slurmd.md %}
 
-三项版本都应为 `25.11.x`，补丁版本可以不同。
-
-在每台计算节点上获取硬件参数，按输出填写[主机资源](../developer/07-add-node-checklist.md#node-hardware)。
+**每台计算节点**　记录处理器拓扑、内存和物理显卡数。
 
 ```bash
 slurmd -C
 nvidia-smi -L
 ```
+
+**控制节点**　在 `/srv/epic/repos/EPIC-Slurm-Cluster/ansible/inventory/host_vars/<主机名>.yml` 中逐台填写硬件参数，保留主机原有的配额等专用设置。
+
+{% include deploy/resources.md %}
 
 ## 2. 分发并验证 MUNGE 密钥
 
@@ -78,12 +62,9 @@ sudo ansible all -m systemd \
   -a 'name=munge enabled=true state=restarted'
 ```
 
-以控制节点的 `administrator` 身份逐台验证。将示例主机名换成实际节点名，两条命令都应显示 `STATUS: Success`。
+**控制节点 · administrator**　将 `epic-cluster-compute-example-01` 换成实际主机名，逐台执行。
 
-```bash
-munge -n | ssh administrator@epic-cluster-compute-rtx4070-01 unmunge
-ssh administrator@epic-cluster-compute-rtx4070-01 munge -n | unmunge
-```
+{% include deploy/munge-test.md %}
 
 ## 3. 写入关闭所有分区的初始配置
 

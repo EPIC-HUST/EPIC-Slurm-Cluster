@@ -21,7 +21,7 @@ nav_order: 2
 
 ## OOD 计算节点运行时
 
-按[运行时安装](../developer/08-compute-node-environment.md#7-ood-interactive-apps-运行时)在每台计算节点安装以下程序。
+按[运行时安装](../developer/07-add-node-checklist.md#7-ood-interactive-apps-运行时)在每台计算节点安装以下程序。
 
 | 应用 | 标准路径 |
 | --- | --- |

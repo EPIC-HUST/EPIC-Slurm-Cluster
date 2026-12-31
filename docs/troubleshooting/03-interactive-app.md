@@ -29,4 +29,4 @@ nav_order: 3
 | Shell（TTYD） | `command -v ttyd`，常用位置为 `/usr/bin/ttyd` |
 | TensorBoard | `PATH="/opt/tensorboard/bin:$PATH" command -v tensorboard` |
 
-安装缺失的[运行程序](../developer/08-compute-node-environment.md#7-ood-interactive-apps-运行时)后，重新启动该应用，点连接按钮进入会话。
+安装缺失的[运行程序](../developer/07-add-node-checklist.md#7-ood-interactive-apps-运行时)后，重新启动该应用，点连接按钮进入会话。

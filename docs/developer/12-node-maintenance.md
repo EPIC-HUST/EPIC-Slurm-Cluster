@@ -9,7 +9,7 @@ has_toc: false
 
 # 各节点维护状态
 
-**记录日期为 2026-12-31。** 点击节点名查看本机配置与维护进度。[新增计算节点](07-add-node-checklist.md) · [重启计算节点](05-operations.md#maintenance)
+**记录日期为 2026-12-31，3090 于 2027-01-01 复核。** 点击节点名查看本机配置与维护进度。[新增计算节点](07-add-node-checklist.md) · [重启计算节点](05-operations.md#maintenance)
 
 | 节点 | 当前职责 | 下次维护先看 |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ has_toc: false
 | <a id="a100"></a><a id="a100-01-受控节点"></a>[A100-01](nodes/a100-01.md) | 受控计算，8 张卡，每卡 4 份 | 下次重启复查网卡协商和数据盘。重装前另查受限维护记录。 |
 | <a id="rtx4070-01"></a><a id="rtx4070-01-内网自由节点"></a>[RTX4070-01](nodes/rtx4070-01.md) | 自由计算，1 张卡，每卡 2 份 | 当前使用系统网卡驱动。重启后验证启动等待和重复路由。 |
 | <a id="rtx4070-02"></a><a id="rtx4070-02-校园网自由节点"></a>[RTX4070-02](nodes/rtx4070-02.md) | 自由计算，1 张卡，每卡 2 份 | 仍走校园网。显卡驱动由 NVIDIA 安装器维护，不能照搬一号机的升级步骤。 |
-| <a id="rtx3090-01"></a><a id="rtx3090-01-待纳管"></a>[RTX3090-01](nodes/rtx3090-01.md) | 内网已通，待纳管 | 先核实主机名、管理员权限和硬件，再登记。 |
+| <a id="rtx3090-01"></a><a id="rtx3090-01-待纳管"></a>[RTX3090-01](nodes/rtx3090-01.md) | 受控计算，已注册 Slurm | 已修改设备白名单，待验证块设备访问和两卷的配额状态。 |
 
 ## 系统与软件来源
 
@@ -29,19 +29,19 @@ has_toc: false
 | A100-01 | 24.04.4 / 6.8.0-124 | 580.126.20，NVIDIA 本地 APT 仓库，`nvidia-driver-580` | 12.0，Ubuntu 包 |
 | RTX4070-01 | 24.04.4 / 7.0.0-44 | 580.196.07，Ubuntu 包 `nvidia-driver-580-open` | 12.0，Ubuntu 包 |
 | RTX4070-02 | 24.04.3 / 6.14.0-37 | 580.126.09，NVIDIA 独立安装器 | 登录环境未见 `nvcc` |
-| RTX3090-01 | 待实测 | 待实测 | 待实测 |
+| RTX3090-01 | 26.04.1 / 7.0.0-56 | 595.112.13，来源待核实 | 已装 13.5 工具包，SSH 环境未找到 `nvcc` |
 
-控制节点的 `slurmctld`、`slurmdbd` 来自 Ubuntu 26.04 默认源，版本为 `25.11.2-1ubuntu2`。三台计算节点的 `slurmd` 都来自 `ppa:ubuntu-hpc/slurm-wlm-25.11`，版本为 `25.11.4-1ppa1`。这是现场记录。新增节点前另查可用更新，跨版本升级需统一安排记账、控制和计算服务。
+控制节点的 `slurmctld`、`slurmdbd` 来自 Ubuntu 26.04 默认源，版本为 `25.11.2-1ubuntu2`。3090 的 `slurmd` 也为 `25.11.2-1ubuntu2`。A100 和两台 4070 的 `slurmd` 来自 `ppa:ubuntu-hpc/slurm-wlm-25.11`，版本为 `25.11.4-1ppa1`。这是现场记录。新增节点前另查可用更新，跨版本升级需统一安排记账、控制和计算服务。
 
 ## 哪些配置可以用仓库恢复
 
 | 维护内容 | 从哪里查 | 覆盖范围 |
 | --- | --- | --- |
-| 管理员 SSH 和 sudo | [管理员初始化](../other/bootstrap-ansible.md)中的 `bootstrap.yml` | 三台计算节点均已执行。控制节点单向管理计算节点，工作站授权另管。不要为运行剧本恢复计算节点间的管理员互信。 |
+| 管理员 SSH 和 sudo | [管理员初始化](07-add-node-checklist.md#verify-ssh)中的 `bootstrap.yml` | 三台计算节点均已执行。控制节点单向管理计算节点，工作站授权另管。不要为运行剧本恢复计算节点间的管理员互信。 |
 | 内网主机名 | [内网解析](11-network-address-plan.md#cluster-hosts)中的 `cluster_hosts.yml` | 仅控制节点、A100 和 4070-01。只维护主机名映射。网卡由各机管理，内网固定租约在路由器上维护。 |
 | 调度与共享份数 | `ansible/inventory/hosts.yml` 和各机 `host_vars` | 检查节点角色及资源声明。重跑配置剧本不会安装内核、驱动和 Slurm 软件包。 |
-| 网页应用与共享目录 | [OOD 共享目录](10-shared-storage.md#ood)和[计算节点环境](08-compute-node-environment.md) | 控制节点导出 `/srv/epic/ood`，三台计算节点均配置按需挂载。JupyterLab、TensorBoard、Code Server、ttyd 的本机入口单独准备。 |
-| 配额及报告 | `disk_quotas.yml`、各机 `disk_quotas` 和 `epic-disk-quota-collector.timer` | 目前只有控制节点和 A100 声明配额。磁盘初始化、阵列和挂载需本机核实。 |
+| 网页应用与共享目录 | [OOD 共享目录](10-shared-storage.md#ood)和[网页应用运行环境](07-add-node-checklist.md#7-ood-interactive-apps-运行时) | 控制节点导出 `/srv/epic/ood`，三台计算节点均配置按需挂载。JupyterLab、TensorBoard、Code Server、ttyd 的本机入口单独准备。 |
+| 配额及报告 | `disk_quotas.yml`、各机 `disk_quotas` 和 `epic-disk-quota-collector.timer` | 控制节点、A100 和 3090 已声明配额。先确认各机文件系统已开启用户配额，再发布限额和报告。 |
 
 `bootstrap.yml` 和 `cluster_hosts.yml` 都是独立剧本。三台计算节点都做过管理员初始化，不代表三台都已迁入内网。
 {: .pg-note }

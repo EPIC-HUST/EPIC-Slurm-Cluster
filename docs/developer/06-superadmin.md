@@ -33,7 +33,7 @@ cd /srv/epic/repos/EPIC-Slurm-Cluster/ansible
 
 ## 首次部署顺序
 
-新集群按[部署指南](../other/03-development-records.md)安装。旧版清单按[迁移步骤](registry.md)导入。
+新集群按[首次部署集群](../other/03-development-records.md)安装。旧版清单按[迁移步骤](registry.md)导入。
 
 <a id="管理员权限收敛"></a>
 
@@ -104,7 +104,7 @@ sudo htpasswd -B -C 10 /etc/ood/auth/htpasswd exampleuser
 
 ## 新增节点
 
-[新增计算节点](07-add-node-checklist.md) · [计算节点环境安装](08-compute-node-environment.md)
+[新增计算节点](07-add-node-checklist.md)
 
 <a id="完整站点收敛"></a>
 

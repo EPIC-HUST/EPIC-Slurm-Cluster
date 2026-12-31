@@ -22,6 +22,12 @@ Ansible 运行在控制节点上。它从主机清单确定目标，按剧本依
 
 在 `ansible/` 下，`filter_plugins/` 负责计算，角色中的任务读取现状、做预检并执行变更，Jinja 模板生成服务配置。以分区授权为例，`vars/slurm_partitions.yml` 给出主机和分区的对应关系，用户的 `access[host]` 区分 `ssh` 和 `slurm`。SSH 授权影响受管公钥和 Remote Files。Slurm 授权用于生成 OOD 菜单及记账关联，直接提交同样受 Slurm 检查。
 
+### 限定部署范围
+
+`--limit` 对每个 play 单独生效。`slurm.yml` 用 `groups['compute_nodes']` 生成完整的节点和分区表，控制节点只对其中属于 `ansible_play_hosts_all` 的机器执行注册、GPU 数量和分区检查。`site.yml` 引用同一个剧本。
+
+主机名映射、监控目标、NFS 导出、门户分区菜单和记账授权都描述集群的长期配置。临时排除主机时保留这些定义。新增检查时，区分在本机核对配置内容和逐台查询运行状态。后者按本次选中的主机执行。
+
 <a id="registry"></a>
 <a id="控制节点用户清单迁移"></a>
 <a id="已初始化的-json-清单升级"></a>

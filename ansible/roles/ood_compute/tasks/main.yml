@@ -17,7 +17,7 @@
     fail_msg: >-
       {{ item.item.application }} requires executable {{ item.item.path }}
       ({{ item.item.name }}) on {{ inventory_hostname }}. Complete the OOD IAPP
-      runtime section in docs/developer/08-compute-node-environment.md before
+      runtime section in docs/developer/07-add-node-checklist.md before
       running playbooks/ood.yml.
     quiet: true
   loop: "{{ ood_compute_runtime_checks.results }}"

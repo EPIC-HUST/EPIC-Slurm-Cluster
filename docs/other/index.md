@@ -16,7 +16,8 @@ has_toc: false
 | --- | --- |
 | 在已有集群更新应用或配置 | [发布一次更新](01-lab-deployment.md) |
 | 安装服务依赖 | [手工软件准备](02-manual-software-bootstrap.md) |
-| 新建集群 | [部署指南](03-development-records.md) |
+| 新建集群 | [首次部署集群](03-development-records.md) |
 | 配置内网 | [网关与 DHCP](bootstrap-network.md) |
 | 查询命令与参数 | [术语与命令速查](reference.md) |
+| 维护本地工作盘和缓存 | [工作盘目录与权限](../developer/workspace-proposal.md) |
 | 规划科研数据盘 | [共享存储方案](../developer/storage-proposal.md) |

@@ -121,3 +121,12 @@ sudo ansible-playbook playbooks/cluster_hosts.yml --limit compute_nodes
 <a id="verify-network"></a>
 
 剧本会在已登记的主机上核对每条映射，汇总应显示 `failed=0`、`unreachable=0`。
+
+## 停用首次部署示例中的网关
+
+仅在撤销新建的 `epic-gateway.service` 时，在控制节点执行下列命令，转发值应恢复为 `0`。
+
+```bash
+sudo systemctl disable --now epic-gateway.service
+sysctl net.ipv4.ip_forward
+```

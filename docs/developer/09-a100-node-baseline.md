@@ -39,7 +39,7 @@ scontrol show partition epic-cluster-compute-a100-01
 | `/home` | 20 GiB | 30 GiB | 3 天 |
 | `/workspace` | 512 GiB | 不设 | 7 天 |
 
-配额初始化见[启用 ext4 用户配额](../other/bootstrap-acceptance.md#quota)。
+配额初始化见[启用 ext4 用户配额](../other/03-development-records.md#quota)。
 
 ## SSH 登录会话与 GPU
 
@@ -50,7 +50,9 @@ systemctl cat user.slice
 systemctl show user.slice -p DevicePolicy -p DeviceAllow
 ```
 
-本机 drop-in 为 `/etc/systemd/system/user.slice.d/no-gpu.conf`。它默认限制设备访问，只放行 Shell、PTY、随机数、FUSE 和 NVIDIA 控制面所需设备。不要放行 `/dev/nvidia[0-7]`、`/dev/nvidia-caps/*`、整个 `char-195:*` 或 DRM render 节点。该文件尚未纳入仓库管理。重装前请从可信运行节点备份并审阅实际内容。
+上次实测，A100 的 `/etc/systemd/system/user.slice.d/no-gpu.conf` 没有[新节点推荐配置](07-add-node-checklist.md#ssh-gpu)中的 `DeviceAllow=block-* rw`。当时通过 SSH 执行 `sudo tune2fs -l` 读取两个卷均被拒绝，用户配额正常运行。尚未确认本机后续是否添加了该规则。
+
+不要放行 `/dev/nvidia[0-7]`、`/dev/nvidia-caps/*`、整个 NVIDIA 字符设备组或 DRM render 节点。
 
 三类会话的 GPU 权限如下。
 
@@ -79,6 +81,6 @@ srun --partition=epic-cluster-compute-a100-01 --chdir=/tmp \
 
 | 现象 | 先检查什么 |
 | --- | --- |
-| 能提交作业，写文件却提示 `Disk quota exceeded` | 配额由文件系统执行。用 `findmnt -T` 定位实际挂载点，再检查[配额和宽限期](../other/bootstrap-acceptance.md#quota)。 |
+| 能提交作业，写文件却提示 `Disk quota exceeded` | 配额由文件系统执行。用 `findmnt -T` 定位实际挂载点，再检查[配额和宽限期](../other/03-development-records.md#quota)。 |
 | 节点有 GPU 占用，队列里找不到对应作业 | 先在 Grafana 核对节点和采样时间，再核实进程所属用户、登录会话、作业 cgroup 和容器权限。 |
 | 同一个路径在控制节点有文件，计算节点上却为空 | 核实[共享范围](10-shared-storage.md)。Home 和工作盘按主机独立，门户会话目录才通过 NFS 共享。 |

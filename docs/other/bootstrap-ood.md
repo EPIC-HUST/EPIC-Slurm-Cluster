@@ -1,7 +1,7 @@
 ---
 layout: default
 title: 门户与交互应用
-parent: 部署指南
+parent: 首次部署集群
 grand_parent: 超级管理员
 nav_order: 4
 ---
@@ -46,11 +46,13 @@ ondemand_exporter --help
 
 ## 4. 准备每台计算节点
 
-按[计算节点环境安装第 7 节](../developer/08-compute-node-environment.md#7-ood-interactive-apps-运行时)安装 NFS 客户端、ttyd、JupyterLab、TensorBoard 和 Code Server。
+**各计算节点**　为各应用选定统一的版本。
+
+{% include deploy/ood.md %}
 
 ## 5. 首次发布门户
 
-在控制节点用[首批清单](bootstrap-ansible.md#first)发布门户和应用。
+在控制节点用首批用户清单发布门户和应用。
 
 ```bash
 cd /srv/epic/repos/EPIC-Slurm-Cluster/ansible

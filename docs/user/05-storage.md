@@ -34,6 +34,19 @@ pwd
 
 ## 推荐目录
 
+### 3090-01
+
+在 Jupyter 表单填 `/workspace/users/你的用户名/projects`。这个目录已经建好。`ls /workspace/users` 可列出用户名，个人目录默认仅本人可进入。用 `ls /workspace/groups` 查看组名，用 `id -nG` 确认自己的组。组员可进入 `/workspace/groups/组名/datasets` 和 `/workspace/groups/组名/models`。其他节点的文件不会自动出现在这里。
+
+登录后个人环境目录为 `$EPIC_WORKSPACE/envs`，缓存位于 `$EPIC_WORKSPACE/.cache`。在已有终端或手写的 Slurm 脚本中执行以下命令加载路径。个人环境需要自行创建。
+
+```bash
+source /etc/profile.d/epic-workspace.sh
+echo "$EPIC_WORKSPACE" "$PIP_CACHE_DIR" "$CONDA_ENVS_PATH" "$CONDA_PKGS_DIRS"
+```
+
+### A100 和 4070
+
 A100-01 的 `/workspace` 可存放环境、数据和结果。RTX4070 节点的小实验可用 `$HOME/epic-fit`。不同节点的主目录相互独立。
 
 ```text
@@ -45,7 +58,7 @@ A100-01 的 `/workspace` 可存放环境、数据和结果。RTX4070 节点的�
 
 ## 设置 pip 和 conda 缓存
 
-在计算节点上执行。以下示例使用已开放的 `/workspace` 缓存目录。
+以下示例仅用于 A100 的原有布局。3090 使用前面的个人缓存路径，跳过本节。
 
 ### pip
 

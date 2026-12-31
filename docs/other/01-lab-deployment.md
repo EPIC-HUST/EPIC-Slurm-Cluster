@@ -39,6 +39,26 @@ sudo ansible-playbook playbooks/ood.yml
 
 汇总中各主机应显示 `failed=0`、`unreachable=0`。
 
+### 临时跳过一台计算节点
+
+例如 4070-02 正在迁移，发布 Slurm 时在控制节点的 `ansible/` 目录执行下面的命令。第一条只列出目标。确认列表包含控制节点和要更新的计算节点，再执行第二条。
+
+```bash
+sudo ansible-playbook playbooks/slurm.yml --limit 'all:!epic-cluster-compute-rtx4070-02' --list-hosts
+sudo ansible-playbook playbooks/slurm.yml --limit 'all:!epic-cluster-compute-rtx4070-02'
+```
+
+本次只向列出的主机分发文件，Slurm 只验收选中的计算节点和同名分区。被跳过的节点仍在集群配置里，调度状态也不会因此变成维护状态。若要暂停接单，先安排[节点维护](../developer/05-operations.md#maintenance)。
+
+| 发布内容 | 使用 `--limit` 时保留什么 |
+| --- | --- |
+| Slurm | 保留控制节点，负责重新加载配置和验收。只选计算节点会跳过这两步。 |
+| SSH 公钥 | 包含 `controllers`，供计算节点读取公钥。例如 `--limit controllers,epic-cluster-compute-3090-01`。 |
+| 监控和门户 | 逐条命令指定范围。Prometheus 仍保留所有目标，OOD 仍导出给全部计算节点。控制节点要能解析 NFS 导出表里的主机名。 |
+| 账号变更 | `epic-user` 有独立的延后和恢复记录，见[延后离线节点](../admin/index.md#离线节点的延后与恢复)。 |
+
+机器恢复后，去掉 `--limit`，重跑之前跳过它的剧本。确认恢复节点出现在汇总中，且 `failed=0`、`unreachable=0`。
+
 <a id="最小验收"></a>
 
 ## 3. 查看发布结果
@@ -57,7 +77,7 @@ sudo ansible-playbook playbooks/ood.yml
 
 | 顺序 | `playbooks/` 下的剧本 | 下一步之前要确认的结果 |
 | --- | --- | --- |
-| 1 | `users.yml` → `ssh_access.yml` | 用户和组的数字身份一致，受管公钥只发到已授权主机。 |
+| 1 | `users.yml` → `ssh_access.yml` | 用户和组的数字身份一致，启用 `workspace` 的节点已准备工作目录，受管公钥只发到已授权主机。 |
 | 2 | `slurmdbd.yml` | 已准备数据库与 Vault，控制器正常，`sacctmgr ping` 能连接记账服务。 |
 | 3 | `slurm_associations.yml` | 已登记集群 `epic`，账户、QoS 和目标分区关联符合预期。 |
 | 4 | `administrators.yml` | 管理组、sudoers 和 Slurm 管理级别一致，保留可用的超管入口。 |

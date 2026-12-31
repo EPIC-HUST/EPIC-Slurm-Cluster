@@ -1,6 +1,6 @@
 ---
 layout: default
-title: 部署指南
+title: 首次部署集群
 parent: 超级管理员
 nav_order: 20
 has_children: true
@@ -9,11 +9,11 @@ has_toc: false
 
 <a id="开发记录索引"></a>
 
-# 部署指南
+# 首次部署集群
 
-本指南从四台新机搭建独立集群。示例中三台计算节点都接入内网。现网 [4070 二号机](../developer/nodes/rtx4070-02.md)仍走校园网。网关和 A100 登录规则为配置示例，首次启动顺序尚未在空机完整演练。
+已有集群只增加一台机器，请直接使用[新增计算节点](../developer/07-add-node-checklist.md)。
 
-已有集群请直接选择[新增节点](../developer/07-add-node-checklist.md)、[更新服务](01-lab-deployment.md)或[恢复备份](../developer/backup-recovery.md)。
+以下以一台控制节点、一台 A100 和两台 4070 为例，从空机搭建集群。三台计算节点都接入内网。先完成本页装机和配额设置，再按顺序完成六章。首次启动顺序尚未在空机完整演练。
 
 <a id="已恢复内容的去向"></a>
 
@@ -29,7 +29,19 @@ has_toc: false
 
 A100 的四块空白数据盘各划一个等大的 RAID 成员，组成软件 RAID 0，在阵列上创建 ext4 并挂载到 `/workspace`。安装完成后用 `hostname -s` 查看主机名，用 `lsblk -f` 查看挂载点。
 
-在控制节点和 A100 上完成[离线配额设置](bootstrap-acceptance.md#quota)，再开始联网部署。
+<a id="quota"></a>
+
+### 启用 ext4 用户配额
+
+| 主机与实际挂载点 | 软限额 | 硬限额 | 宽限期 |
+| --- | ---: | ---: | ---: |
+| 控制节点 `/`，含本机 Home | 5 GiB | 无 | 3 天 |
+| A100 `/home` | 20 GiB | 30 GiB | 3 天 |
+| A100 `/workspace` | 512 GiB | 无 | 7 天 |
+
+以下步骤只处理表中三个挂载点。控制节点处理根文件系统 `/`，两台 4070 跳过。
+
+{% include deploy/ext4-quota.md %}
 
 <a id="从-git-查看原文"></a>
 
@@ -37,9 +49,11 @@ A100 的四块空白数据盘各划一个等大的 RAID 成员，组成软件 RA
 
 | 阶段 | 进入下一阶段的条件 |
 | --- | --- |
-| 1 · [控制节点网关与内网](bootstrap-network.md) | 计算节点租约与实际地址一致，重启后仍从控制节点出网 |
+| 1 · [控制节点网关与内网](bootstrap-network.md) | 计算节点租约与实际地址一致，默认网关指向控制节点 |
 | 2 · [Ansible 与首批用户](bootstrap-ansible.md) | 首批用户和 SSH 授权已同步 |
 | 3 · [Slurm 与记账服务](bootstrap-slurm.md) | 节点注册、集群记账和用户关联均可查，分区暂不接收作业 |
 | 4 · [门户与交互应用](bootstrap-ood.md) | HTTPS、认证、会话目录和计算节点运行时就绪 |
 | 5 · [监控与仪表盘](bootstrap-monitoring.md) | Prometheus 能抓取目标，Grafana 可查到样本 |
 | 6 · [配额、开放与验收](bootstrap-acceptance.md) | 分区已开放，普通账号能提交作业 |
+
+从[第 1 章 · 控制节点网关与内网](bootstrap-network.md)开始。

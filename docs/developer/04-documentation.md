@@ -27,6 +27,8 @@ nav_order: 4
 1. 在新机执行 `sudo hostnamectl set-hostname epic-cluster-compute-example-01`。
 2. 运行 `hostname -s`，输出应为 `epic-cluster-compute-example-01`。
 
+首次部署和新增节点各自按执行顺序写完。两处相同的命令只在 `docs/_includes/deploy/` 维护一份，由 Jekyll 展开到对应步骤。共用段落标清执行机器，避免让读者在两份教程间切换。
+
 ## 维护主题与页面
 
 站点使用 Just the Docs。以下路径都相对于 `docs/`。
