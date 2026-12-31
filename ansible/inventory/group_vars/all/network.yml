@@ -5,3 +5,5 @@ cluster_network_hosts:
   epic-cluster-controller-01: 192.168.77.251
   epic-cluster-compute-a100-01: 192.168.77.10
   epic-cluster-compute-rtx4070-01: 192.168.77.11
+  epic-cluster-compute-3090-01: 192.168.77.12
+  

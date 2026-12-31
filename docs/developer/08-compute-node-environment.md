@@ -45,23 +45,20 @@ nvidia-smi --query-gpu=name,uuid,driver_version,memory.total --format=csv
 
 ### 1.2 在新机安装 CUDA 工具包
 
-添加 [NVIDIA 软件源](https://docs.nvidia.com/cuda/cuda-installation-guide-linux/)，输入目标版本，例如 `13.5`。
+在 [NVIDIA 官网](https://developer.nvidia.com/cuda-downloads)选择与计算节点匹配的系统和架构，按页面说明安装 CUDA Toolkit。
+
+安装后，在计算节点上为所有用户配置 `PATH`。以下以 CUDA 13.5 为例，按实际安装路径修改。
 
 ```bash
-. /etc/os-release
-cuda_repo="https://developer.download.nvidia.com/compute/cuda/repos/ubuntu${VERSION_ID//./}/x86_64"
-tmpdir=$(mktemp -d) &&
-  curl -fSL "${cuda_repo:?}/cuda-keyring_1.1-1_all.deb" -o "$tmpdir/cuda-keyring.deb" &&
-  sudo dpkg -i "$tmpdir/cuda-keyring.deb"
-sudo apt-get update
-read -rp '目标 CUDA 版本（主版本.次版本）：' cuda_version
-cuda_pkg="cuda-toolkit-${cuda_version/./-}"
-cuda_dir="/usr/local/cuda-${cuda_version:?}"
-sudo apt-get install "${cuda_pkg:?}"
-"${cuda_dir:?}/bin/nvcc" --version
+echo 'export PATH=/usr/local/cuda-13.5/bin:$PATH' | sudo tee /etc/profile.d/cuda.sh
+source /etc/profile.d/cuda.sh
 ```
 
-`release` 后应显示指定版本。
+在当前终端运行以下命令，输出应显示已安装的 CUDA Toolkit 版本。
+
+```bash
+nvcc --version
+```
 
 <a id="slurm-packages"></a>
 
@@ -85,12 +82,14 @@ sudo useradd --system --uid "$slurm_uid" --gid slurm --no-create-home \
 id slurm
 ```
 
-安装与控制节点同分支的 Slurm。Ubuntu 24.04 节点使用[集群的 25.11 软件源](../other/bootstrap-slurm.md#slurm-repo)。配置由后续剧本下发。
+集群使用 Slurm `25.11.x`，各节点的补丁版本可以不同。
+
+- **Ubuntu 26.04（RTX3090-01）**　直接使用 Ubuntu 官方软件源，执行下方安装命令。
+- **Ubuntu 24.04**　先[添加 Ubuntu HPC 的 Slurm 25.11 软件源](../other/bootstrap-slurm.md#slurm-repo)，再执行下方安装命令。
 
 ```bash
-packages=(slurmd slurm-client slurm-wlm-basic-plugins munge)
 sudo apt-get update
-sudo apt-get install "${packages[@]}"
+sudo apt-get install slurmd slurm-client slurm-wlm-basic-plugins munge
 sudo install -d -o slurm -g slurm -m 0755 /var/log/slurm
 sudo install -d -o root -g root -m 0755 /var/lib/slurm/slurmd
 sudo systemctl enable slurmd
@@ -98,7 +97,7 @@ slurmd -V
 munge --version
 ```
 
-版本符合目标后，回到[新增计算节点](07-add-node-checklist.md#record-hardware)获取硬件参数。
+`slurmd -V` 应显示 `slurm 25.11.x`。回到[新增计算节点](07-add-node-checklist.md#record-hardware)获取硬件参数。
 
 <a id="after-access"></a>
 

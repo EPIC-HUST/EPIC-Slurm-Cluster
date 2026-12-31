@@ -6,6 +6,10 @@ slurm_partitions:
     host: epic-cluster-compute-a100-01
     management_class: controlled
 
+  - name: epic-cluster-compute-3090-01
+    host: epic-cluster-compute-3090-01
+    management_class: controlled
+
   - name: epic-cluster-compute-rtx4070-01
     host: epic-cluster-compute-rtx4070-01
     management_class: free
