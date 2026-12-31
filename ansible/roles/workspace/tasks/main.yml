@@ -6,8 +6,14 @@
       {{ active | map(attribute='name') | zip(active | map(attribute='uid'),
          active | map(attribute='gid')) | list }}
     groups: "{{ access_groups }}"
+    # Even an incremental onboarding must preserve all other active members.
+    cache_users: >-
+      {{ members | map(attribute='name') | zip(members | map(attribute='uid'),
+         members | map(attribute='gid')) | list
+         if workspace_shared_cache_enabled | default(false) | bool else omit }}
   vars:
     active: "{{ identity_users | rejectattr('disabled') | list }}"
+    members: "{{ cluster_users | rejectattr('disabled') | list }}"
   register: workspace_result
 
 - name: Show the workspace change count
@@ -15,8 +21,8 @@
     msg: "{{ workspace_result.summary }}"
 
 - name: Make workspace cache settings available to login and batch shells
-  ansible.builtin.copy:
-    src: epic-workspace.sh
+  ansible.builtin.template:
+    src: epic-workspace.sh.j2
     dest: /etc/profile.d/epic-workspace.sh
     owner: root
     group: root

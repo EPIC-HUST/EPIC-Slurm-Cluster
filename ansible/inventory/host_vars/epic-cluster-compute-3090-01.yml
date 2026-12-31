@@ -26,6 +26,7 @@ slurm_tres_billing_weights: "CPU=0.1,GRES/gpu=2,GRES/shard=0.5"
 
 # Opt in only after mounting this node's local work disk.
 workspace_enabled: true
+workspace_shared_cache_enabled: true
 
 # Filesystem quota policy. Filesystem initialization is manual; Ansible only
 # maintains limits after user identities and quota accounting already exist.

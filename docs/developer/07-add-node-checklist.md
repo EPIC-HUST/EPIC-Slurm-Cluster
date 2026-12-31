@@ -174,6 +174,8 @@ cluster_network_hosts:
 workspace_enabled: true
 ```
 
+默认每人使用自己的缓存。仅在允许本机所有启用账号共同读写 pip 和 Conda 缓存的节点，另加 `workspace_shared_cache_enabled: true`。当前仅 3090-01 试用，详见[工作盘目录与权限](workspace-proposal.md)。
+
 按新机的策略修改计费权重和网页显示名。第 0 节启用了配额的节点，在同一文件中按实际挂载点追加策略。以下是 A100 和 3090 的配置，已有声明无需重复添加。
 
 ```yaml

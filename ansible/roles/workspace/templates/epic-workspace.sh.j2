@@ -1,0 +1,23 @@
+# Source on the compute node, including from non-login job scripts.
+_epic_workspace="/workspace/users/$(id -un)"
+if [ "$(id -u)" != 0 ] && [ ! -L "$_epic_workspace" ] && [ -d "$_epic_workspace" ] &&
+    [ -w "$_epic_workspace" ] && [ -x "$_epic_workspace" ]; then
+    export EPIC_WORKSPACE="$_epic_workspace"
+    export PIP_CACHE_DIR="$EPIC_WORKSPACE/.cache/pip"
+    export CONDA_ENVS_PATH="$EPIC_WORKSPACE/envs"
+    export CONDA_PKGS_DIRS="$EPIC_WORKSPACE/.cache/conda/pkgs"
+{% if workspace_shared_cache_enabled | default(false) | bool %}
+    case " $(id -Gn) " in
+        *" epic-workspace-cache "*)
+            if [ -d /workspace/shared/pip ] && [ -w /workspace/shared/pip ] && [ -x /workspace/shared/pip ]; then
+                export PIP_CACHE_DIR=/workspace/shared/pip
+            fi
+            if [ -d /workspace/shared/conda/pkgs ] && [ -w /workspace/shared/conda/pkgs ] && [ -x /workspace/shared/conda/pkgs ]; then
+                export CONDA_PKGS_DIRS=/workspace/shared/conda/pkgs
+                export CONDA_ALWAYS_COPY=true
+            fi
+            ;;
+    esac
+{% endif %}
+fi
+unset _epic_workspace

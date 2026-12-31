@@ -38,11 +38,24 @@ pwd
 
 在 Jupyter 表单填 `/workspace/users/你的用户名/projects`。这个目录已经建好。`ls /workspace/users` 可列出用户名，个人目录默认仅本人可进入。用 `ls /workspace/groups` 查看组名，用 `id -nG` 确认自己的组。组员可进入 `/workspace/groups/组名/datasets` 和 `/workspace/groups/组名/models`。其他节点的文件不会自动出现在这里。
 
-登录后个人环境目录为 `$EPIC_WORKSPACE/envs`，缓存位于 `$EPIC_WORKSPACE/.cache`。在已有终端或手写的 Slurm 脚本中执行以下命令加载路径。个人环境需要自行创建。
+<a id="workspace-cache"></a>
+
+**3090-01 试用跨用户共享 pip 和 Conda 缓存。** 默认在个人目录 `$EPIC_WORKSPACE/envs` 创建 Conda 环境。Conda 将包文件复制到环境中，避免共享缓存的后续改动影响已安装的文件。
+
+首次加入 `epic-workspace-cache` 组后，请断开 SSH 再登录。登录时自动加载缓存路径。用 `sbatch` 提交非登录脚本时，把以下命令写在脚本内，让它们在计算节点上执行。
 
 ```bash
 source /etc/profile.d/epic-workspace.sh
-echo "$EPIC_WORKSPACE" "$PIP_CACHE_DIR" "$CONDA_ENVS_PATH" "$CONDA_PKGS_DIRS"
+echo "$PIP_CACHE_DIR" "$CONDA_PKGS_DIRS"
+```
+
+共享缓存启用时，输出应为 `/workspace/shared/pip` 和 `/workspace/shared/conda/pkgs`。看到个人目录时，用 `id -nG` 检查当前会话是否已加入缓存组。
+
+本机所有启用账号都能读写共享缓存，包括其他项目组的用户。安装私有包或不信任其他用户写入的内容时，请在加载上述脚本后切换到个人缓存。以下设置只对当前终端或作业及其子进程生效。
+
+```bash
+export PIP_CACHE_DIR="$EPIC_WORKSPACE/.cache/pip"
+export CONDA_PKGS_DIRS="$EPIC_WORKSPACE/.cache/conda/pkgs"
 ```
 
 ### A100 和 4070
@@ -58,7 +71,7 @@ A100-01 的 `/workspace` 可存放环境、数据和结果。RTX4070 节点的�
 
 ## 设置 pip 和 conda 缓存
 
-以下示例仅用于 A100 的原有布局。3090 使用前面的个人缓存路径，跳过本节。
+以下示例仅用于 A100 的原有布局。3090 用户跳过本节。
 
 ### pip
 
@@ -99,9 +112,4 @@ conda activate "/workspace/envs/EPIC-RL/$USER/demo"
 
 ## 检查和清理
 
-在 OOD 首页的 **Disk Quotas** 查看用量。清理可重新下载的缓存后，刷新页面查看释放的空间。
-
-| 清理范围 | 命令 |
-| --- | --- |
-| pip 缓存 | `python -m pip cache purge` |
-| conda 缓存 | `conda clean --all` |
+在 OOD 首页的 **Disk Quotas** 查看用量。用 `python -m pip cache dir` 和 `conda config --show pkgs_dirs` 核对缓存路径。只清理自己的缓存，`/workspace/shared/` 下的缓存由管理员统一维护。
