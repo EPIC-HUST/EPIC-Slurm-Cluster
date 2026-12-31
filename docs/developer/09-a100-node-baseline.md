@@ -50,7 +50,7 @@ systemctl cat user.slice
 systemctl show user.slice -p DevicePolicy -p DeviceAllow
 ```
 
-上次实测，A100 的 `/etc/systemd/system/user.slice.d/no-gpu.conf` 没有[新节点推荐配置](07-add-node-checklist.md#ssh-gpu)中的 `DeviceAllow=block-* rw`。当时通过 SSH 执行 `sudo tune2fs -l` 读取两个卷均被拒绝，用户配额正常运行。尚未确认本机后续是否添加了该规则。
+2027-01-01 已按[受控节点设备白名单](07-add-node-checklist.md#ssh-gpu)补齐 `DeviceAllow=block-* rw` 和 `DeviceAllow=/dev/ipmi0 rw`。在新的 SSH 会话中，管理员通过 `sudo` 可读取 `/home` 和 `/workspace` 的 ext4 信息及[本地 BMC 信息](05-operations.md#ipmi-local)。8 张物理 GPU 和 8 个 DRM render 节点仍拒绝直接访问。变更期间原有 8 个 Slurm 作业持续运行。
 
 不要放行 `/dev/nvidia[0-7]`、`/dev/nvidia-caps/*`、整个 NVIDIA 字符设备组或 DRM render 节点。
 

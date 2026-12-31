@@ -49,6 +49,8 @@ has_toc: false
 | 控制器报 `Unknown TRES` | [核对资源登记与记账配置](10-unknown-tres.md) |
 | 监控目标为 `DOWN`，或图表缺数 | [Prometheus target 或 exporter 下线](11-monitoring-target.md) |
 | 计算节点出现 `DOWN`、`DRAIN` 或 `INVALID_REG` | [查看节点状态与恢复条件](12-node-state.md) |
+| `/dev/ipmi0` 存在，`sudo ipmitool` 仍提示找不到设备 | [检查 SSH 会话的 IPMI 访问权限](../developer/05-operations.md#ipmi-local) |
+| 3090 开机慢、网卡只协商到千兆、日志时间差 8 小时或配额服务报错 | [3090 网络、时区与配额排查](18-3090-network-quota.md) |
 | 有效账户提交时提示 Account、分区关联或 QoS 无效 | [核对 Association 与限额](13-association-enforcement.md) |
 | `Identity preflight failed` | [UID/GID 冲突](14-identity-conflict.md) |
 | `SSH preflight failed` | [受管账户缺失或数字身份不符](15-ssh-preflight.md) |
