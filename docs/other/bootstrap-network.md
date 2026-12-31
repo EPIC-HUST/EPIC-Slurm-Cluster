@@ -164,7 +164,7 @@ sudo nft list table ip epic_gateway
 | 临时地址池 | `192.168.77.200` 至 `192.168.77.229` |
 | 正式服务器保留地址 | 按[地址分配表](../developer/11-network-address-plan.md#地址分配)、实际租约和资产记录核对，排除已占用地址 |
 
-在**测试机**上用 `ip -br link` 读取接入 LAN 的网卡 MAC。在路由器中将该 MAC、`ansible/inventory/hosts.yml` 里的稳定主机名和核准的 IP 绑定。RTX 4070 二号机的 `.50`、`.51` 记录有冲突，核实前两者都不要分配。
+在**测试机**上用 `ip -br link` 读取接入 LAN 的业务网卡 MAC。在路由器中将该 MAC、计划登记的稳定主机名和核准的 IP 绑定。按[地址分配表](../developer/11-network-address-plan.md#地址分配)区分业务和 BMC 地址段，避免把带外管理口的地址写进计算节点配置。
 
 测试机只接内网，保留 DHCP 客户端。若从未配置网卡，按第 2 节方法新建文件、校验和试用，只写以下内容。将 `eno1` 换成测试机实际接口。已启用 DHCP 时，等租约更新或从本机控制台执行 `sudo networkctl renew eno1`。路由器仍返回旧租约时，在维护窗口从控制台重新连接网卡。
 
